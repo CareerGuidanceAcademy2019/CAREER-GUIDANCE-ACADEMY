@@ -76,6 +76,19 @@ export interface AllowlistEntry {
   createdAt: string;
 }
 
+export interface AdminAccessEntry {
+  id: string;
+  profileId: string | null;
+  allowlistId: string | null;
+  name: string;
+  email: string;
+  position: 'Director' | 'Office Help';
+  isDirector: boolean;
+  emailVerified: boolean;
+  status: 'Active' | 'Pending Email Verification';
+  createdAt: string;
+}
+
 export interface PendingAdminApplication {
   id: string;
   name: string;
@@ -573,7 +586,7 @@ export const cgaService = {
     const name =
       meta.name ||
       (user.email === 'careerguidanceacademy2019@gmail.com'
-        ? 'S Banik'
+        ? 'S.Banik'
         : user.email === 'angatsaha825@gmail.com'
         ? 'Angat Saha'
         : user.email?.split('@')[0] || 'User');
@@ -681,7 +694,7 @@ export const cgaService = {
           name:
             meta.name ||
             (authUser.email === 'careerguidanceacademy2019@gmail.com'
-              ? 'S Banik'
+              ? 'S.Banik'
               : authUser.email === 'angatsaha825@gmail.com'
               ? 'Angat Saha'
               : authUser.email?.split('@')[0] || 'User'),
@@ -912,6 +925,111 @@ export const cgaService = {
   async removeAllowlist(id: string): Promise<ServiceResult> {
     const { error } = await this.client().from('access_allowlist').delete().eq('id', id);
     return error ? { success: false, error: msg(error, 'Could not remove entry.') } : { success: true };
+  },
+
+  async listAdminAccess(): Promise<{
+    callerIsDirector: boolean;
+    admins: AdminAccessEntry[];
+    facultyAllowlist: AllowlistEntry[];
+  }> {
+    try {
+      const sb = this.client();
+      const { data: sessionData } = await sb.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      const res = await fetch('/api/admin/access', {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        return {
+          callerIsDirector: Boolean(data.callerIsDirector),
+          admins: Array.isArray(data.admins) ? data.admins : [],
+          facultyAllowlist: Array.isArray(data.facultyAllowlist) ? data.facultyAllowlist : [],
+        };
+      }
+    } catch {}
+    return { callerIsDirector: false, admins: [], facultyAllowlist: [] };
+  },
+
+  async createAdminAccess(payload: {
+    name: string;
+    email: string;
+    password: string;
+  }): Promise<ServiceResult<{ message?: string; needsOtpVerification?: boolean }>> {
+    try {
+      const sb = this.client();
+      const { data: sessionData } = await sb.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      const res = await fetch('/api/admin/access', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        return { success: false, error: data?.error || 'Could not add administrator.' };
+      }
+      return {
+        success: true,
+        message: data.message,
+        needsOtpVerification: Boolean(data.needsOtpVerification),
+      };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error adding administrator.' };
+    }
+  },
+
+  async removeAdminAccess(params: {
+    profileId?: string | null;
+    allowlistId?: string | null;
+    email?: string;
+  }): Promise<ServiceResult<{ message?: string }>> {
+    try {
+      const sb = this.client();
+      const { data: sessionData } = await sb.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      const q = new URLSearchParams();
+      if (params.profileId) q.set('profileId', params.profileId);
+      if (params.allowlistId) q.set('allowlistId', params.allowlistId);
+      if (params.email) q.set('email', params.email);
+      const res = await fetch(`/api/admin/access?${q.toString()}`, {
+        method: 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        return { success: false, error: data?.error || 'Could not disable administrator access.' };
+      }
+      return { success: true, message: data.message };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error removing administrator.' };
+    }
+  },
+
+  async updateAdminProfileName(name: string): Promise<ServiceResult<{ name: string; message?: string }>> {
+    try {
+      const sb = this.client();
+      const { data: sessionData } = await sb.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      const res = await fetch('/api/admin/profile', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ name: name.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        return { success: false, error: data?.error || 'Could not update administrator display name.' };
+      }
+      return { success: true, name: data.name || name.trim(), message: data.message };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error updating administrator name.' };
+    }
   },
 
   async listFacultyAccounts(): Promise<FacultyAccount[]> {

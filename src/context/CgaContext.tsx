@@ -73,6 +73,7 @@ interface CgaContextType {
 
   // Student actions
   updateStudentProfile: (studentId: string, updates: Partial<StudentProfile>) => Promise<void>;
+  updateAdminName: (name: string) => Promise<{ success: boolean; error?: string }>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<{ success: boolean; error?: string }>;
   changeEmail: (currentPassword: string, newEmail: string) => Promise<{ success: boolean; error?: string; needsConfirmation?: boolean }>;
   changePhone: (currentPassword: string, newPhone: string) => Promise<{ success: boolean; error?: string }>;
@@ -487,6 +488,35 @@ export function CgaProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [run]
+  );
+
+  const updateAdminName = useCallback(
+    async (newName: string) => {
+      const cleanName = newName.trim();
+      if (cleanName.length < 2) {
+        showToast('Invalid Name', 'Please enter a valid name (minimum 2 characters).', 'error');
+        return { success: false, error: 'Please enter a valid name (minimum 2 characters).' };
+      }
+      const res = await cgaService.updateAdminProfileName(cleanName);
+      if (!res.success) {
+        showToast('Update Failed', res.error || 'Could not update your display name.', 'error');
+        return { success: false, error: res.error };
+      }
+      const updatedName = res.name || cleanName;
+      if (sessionRef.current) {
+        const next = { ...sessionRef.current, name: updatedName };
+        sessionRef.current = next;
+        setSession(next);
+        if (typeof window !== 'undefined') {
+          try {
+            sessionStorage.setItem('cga_auth_session', JSON.stringify(next));
+          } catch {}
+        }
+      }
+      showToast('Name Updated', `Your administrator display name is now "${updatedName}".`, 'success');
+      return { success: true };
+    },
+    [showToast]
   );
 
   const changePassword = useCallback(
@@ -1825,6 +1855,7 @@ export function CgaProvider({ children }: { children: React.ReactNode }) {
         logout,
         submitEnquiry,
         updateStudentProfile,
+        updateAdminName,
         changePassword,
         changeEmail,
         changePhone,

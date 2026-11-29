@@ -35,9 +35,9 @@ const TABS: {
   active: string;
   title: string;
   subtitle: string;
-  createHref: string;
-  createLabel: string;
-  createPrompt: string;
+  createHref?: string;
+  createLabel?: string;
+  createPrompt?: string;
 }[] = [
   {
     id: 'STUDENT',
@@ -68,9 +68,6 @@ const TABS: {
     active: 'bg-[#0a0e2a] text-white shadow-md',
     title: 'Sign In to Admin Control Panel',
     subtitle: 'Restricted to authorised Career Guidance Academy administrators.',
-    createHref: '/register/admin',
-    createLabel: 'Create Admin Password',
-    createPrompt: 'On the admin access list but no password yet?',
   },
 ];
 
@@ -507,20 +504,48 @@ function LoginInner() {
               </form>
             )}
 
-            <div className="mt-6 pt-5 border-t border-slate-100 text-center text-xs text-slate-600">
-              {tab.createPrompt}{' '}
-              <Link
-                id={`login-create-${tab.id.toLowerCase()}`}
-                href={
-                  params.get('next')
-                    ? `${tab.createHref}?next=${encodeURIComponent(params.get('next')!)}`
-                    : tab.createHref
-                }
-                className="font-extrabold text-[#0056b3] hover:underline inline-flex items-center gap-1"
-              >
-                <UserPlus className="w-3.5 h-3.5" /> {tab.createLabel}
-              </Link>
-            </div>
+            {tab.createHref && tab.createLabel ? (
+              <div className="mt-6 pt-5 border-t border-slate-100 text-center text-xs text-slate-600">
+                {tab.createPrompt}{' '}
+                <Link
+                  id={`login-create-${tab.id.toLowerCase()}`}
+                  href={
+                    params.get('next')
+                      ? `${tab.createHref}?next=${encodeURIComponent(params.get('next')!)}`
+                      : tab.createHref
+                  }
+                  className="font-extrabold text-[#0056b3] hover:underline inline-flex items-center gap-1"
+                >
+                  <UserPlus className="w-3.5 h-3.5" /> {tab.createLabel}
+                </Link>
+              </div>
+            ) : (
+              <div className="mt-6 pt-5 border-t border-slate-100 text-center text-xs text-slate-500">
+                {!unconfirmedEmail && (
+                  <div className="flex flex-col sm:flex-row items-center justify-center gap-1.5">
+                    <span>Added as a new Administrator?</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cleanEmail = identifier.trim().toLowerCase();
+                        if (!isEmail(cleanEmail)) {
+                          setError('Enter your registered administrator email address above first, then click Verify Email by OTP.');
+                          return;
+                        }
+                        setError('');
+                        setUnconfirmedEmail(cleanEmail);
+                        setOtpError('');
+                        setOtpSuccess(false);
+                        setResendNotice('');
+                      }}
+                      className="font-extrabold text-[#0056b3] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" /> Verify Email by OTP
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </main>

@@ -242,11 +242,10 @@ export default function AdminCoursesAndBatchesPage() {
                 key={m}
                 type="button"
                 onClick={() => setModeFilter(m)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  modeFilter === m
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${modeFilter === m
                     ? 'bg-[#0056b3] text-white'
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
+                  }`}
               >
                 {m === 'All' ? 'All Batches' : m === 'Offline' ? 'Offline Batches' : 'Online Batches'}
               </button>
@@ -292,11 +291,10 @@ export default function AdminCoursesAndBatchesPage() {
                           {course.subCategory}
                         </span>
                         <span
-                          className={`inline-block px-2 py-0.5 rounded font-bold text-[10px] ${
-                            course.mode === 'Online'
+                          className={`inline-block px-2 py-0.5 rounded font-bold text-[10px] ${course.mode === 'Online'
                               ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
                               : 'bg-amber-50 text-amber-800 border border-amber-200'
-                          }`}
+                            }`}
                         >
                           {course.mode === 'Online' ? 'Online Live' : 'Offline Center'}
                         </span>
@@ -314,13 +312,12 @@ export default function AdminCoursesAndBatchesPage() {
                         <div className="mt-1.5">
                           <Link
                             href={`/admin/courses/${course.id}/live-class`}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold transition-colors ${
-                              course.hasOnlineClassLink || course.onlineClassLink || course.onlineClassUpdate?.hasLink
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold transition-colors ${course.hasOnlineClassLink || course.onlineClassLink || course.onlineClassUpdate?.hasLink
                                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
                                 : course.onlineClassUpdate?.details || course.onlineClassUpdate?.timing
-                                ? 'bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100'
-                                : 'bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100'
-                            }`}
+                                  ? 'bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100'
+                                  : 'bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100'
+                              }`}
                             title="Open dedicated Live Class Link & Timing Publisher page for this online course"
                           >
                             <Video className={`w-3 h-3 ${course.hasOnlineClassLink || course.onlineClassLink || course.onlineClassUpdate?.hasLink ? 'text-emerald-600 animate-pulse' : 'text-indigo-600'}`} />
@@ -328,8 +325,8 @@ export default function AdminCoursesAndBatchesPage() {
                               {course.hasOnlineClassLink || course.onlineClassLink || course.onlineClassUpdate?.hasLink
                                 ? 'Share Class Link (Link Active)'
                                 : course.onlineClassUpdate?.details || course.onlineClassUpdate?.timing
-                                ? 'Share Class Link (Timing Posted)'
-                                : 'Share Class Link'}
+                                  ? 'Share Class Link (Timing Posted)'
+                                  : 'Share Class Link'}
                             </span>
                           </Link>
                         </div>
@@ -371,11 +368,10 @@ export default function AdminCoursesAndBatchesPage() {
                       <button
                         type="button"
                         onClick={() => handleQuickToggleStatus(course)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-extrabold cursor-pointer transition-all whitespace-nowrap ${
-                          isOpen
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-extrabold cursor-pointer transition-all whitespace-nowrap ${isOpen
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
                             : 'bg-red-50 text-[#dc2626] border border-red-200 hover:bg-red-100'
-                        }`}
+                          }`}
                         title="Click to toggle Open / Closed status"
                       >
                         {isOpen ? (
@@ -472,20 +468,18 @@ export default function AdminCoursesAndBatchesPage() {
           {standalonePackages.map((pkg) => (
             <div
               key={pkg.id}
-              className={`rounded-2xl border p-5 flex flex-col justify-between transition-all ${
-                pkg.isPublished
+              className={`rounded-2xl border p-5 flex flex-col justify-between transition-all ${pkg.isPublished
                   ? 'bg-white border-slate-200 shadow-xs'
                   : 'bg-slate-50 border-dashed border-slate-300 opacity-80'
-              }`}
+                }`}
             >
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <span
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                      pkg.type === 'mock_test'
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${pkg.type === 'mock_test'
                         ? 'bg-blue-50 text-[#0056b3] border border-blue-200'
                         : 'bg-orange-50 text-[#ea580c] border border-orange-200'
-                    }`}
+                      }`}
                   >
                     {pkg.type === 'mock_test' ? 'Mock Test Series' : 'Study Material Package'}
                   </span>
@@ -493,11 +487,10 @@ export default function AdminCoursesAndBatchesPage() {
                   <button
                     type="button"
                     onClick={() => handleTogglePublishPackage(pkg)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
-                      pkg.isPublished
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${pkg.isPublished
                         ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
                         : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                    }`}
+                      }`}
                     title="Click to toggle publish status"
                   >
                     {pkg.isPublished ? (
@@ -1203,9 +1196,8 @@ export default function AdminCoursesAndBatchesPage() {
                             return (
                               <label
                                 key={mat.id}
-                                className={`flex items-center justify-between p-2 rounded-lg text-xs cursor-pointer transition-colors ${
-                                  isChecked ? 'bg-blue-50 text-[#0056b3] font-bold' : 'hover:bg-slate-50 text-slate-700'
-                                }`}
+                                className={`flex items-center justify-between p-2 rounded-lg text-xs cursor-pointer transition-colors ${isChecked ? 'bg-blue-50 text-[#0056b3] font-bold' : 'hover:bg-slate-50 text-slate-700'
+                                  }`}
                               >
                                 <div className="flex items-center gap-2 min-w-0 pr-2">
                                   <input
@@ -1253,9 +1245,8 @@ export default function AdminCoursesAndBatchesPage() {
                             return (
                               <label
                                 key={series.id}
-                                className={`flex items-center justify-between p-2 rounded-lg text-xs cursor-pointer transition-colors ${
-                                  isChecked ? 'bg-orange-50 text-[#ea580c] font-bold' : 'hover:bg-slate-50 text-slate-700'
-                                }`}
+                                className={`flex items-center justify-between p-2 rounded-lg text-xs cursor-pointer transition-colors ${isChecked ? 'bg-orange-50 text-[#ea580c] font-bold' : 'hover:bg-slate-50 text-slate-700'
+                                  }`}
                               >
                                 <div className="flex items-center gap-2 min-w-0 pr-2">
                                   <input
