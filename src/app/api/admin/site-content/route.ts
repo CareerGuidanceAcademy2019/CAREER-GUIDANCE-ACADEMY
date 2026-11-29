@@ -202,6 +202,11 @@ export async function POST(request: Request) {
       mergedContent.urgentPopupAnnouncements = newContent.urgentPopupAnnouncements;
     }
 
+    // Ensure eServicesItems (Syllabus & PYQs) array is preserved cleanly
+    if (Array.isArray(newContent.eServicesItems)) {
+      mergedContent.eServicesItems = newContent.eServicesItems;
+    }
+
     // 3. Upsert into site_content singleton
     const { error: upsertErr } = await adminSupabase.from('site_content').upsert(
       {

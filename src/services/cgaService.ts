@@ -2209,6 +2209,13 @@ export const cgaService = {
           (site.data?.content as SiteContent | undefined)?.facebookProfileUrl ||
           INITIAL_SEED_DATA.siteContent.facebookProfileUrl ||
           'https://www.facebook.com/',
+        eServicesItems: (() => {
+          const dbContent = site.data?.content as SiteContent | undefined;
+          if (dbContent && Array.isArray(dbContent.eServicesItems)) {
+            return dbContent.eServicesItems;
+          }
+          return INITIAL_SEED_DATA.siteContent.eServicesItems || [];
+        })(),
       },
       courses: courseList.length > 0 ? courseList : INITIAL_SEED_DATA.courses,
       faculty: facultyList.length > 0 ? facultyList : INITIAL_SEED_DATA.faculty,

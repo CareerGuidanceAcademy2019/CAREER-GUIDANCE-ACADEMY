@@ -15,9 +15,20 @@ import {
   Edit3,
   Eye,
   EyeOff,
+  Layers,
+  BookOpen,
+  FileText,
+  Lock,
 } from 'lucide-react';
 import { useCga } from '@/context/CgaContext';
-import { CampusGalleryImage, SiteContent, UrgentPopupAnnouncement, DailyCaMcqBanner } from '@/data/initialSeedData';
+import {
+  CampusGalleryImage,
+  SiteContent,
+  UrgentPopupAnnouncement,
+  DailyCaMcqBanner,
+  EServiceCategory,
+  EServiceItem,
+} from '@/data/initialSeedData';
 import { compressCampusPhoto, MAX_CAMPUS_IMAGES, type CompressionResult } from '@/lib/imageCompressor';
 
 export default function AdminSiteContentCmsPage() {
@@ -45,6 +56,99 @@ export default function AdminSiteContentCmsPage() {
   const [caBannerCompressed, setCaBannerCompressed] = useState<CompressionResult | null>(null);
   const [isCompressingCaBanner, setIsCompressingCaBanner] = useState(false);
   const caBannerFileInputRef = useRef<HTMLInputElement>(null);
+
+  // E-Services (Syllabus & PYQs) Manager State
+  const [editingEServiceId, setEditingEServiceId] = useState<string | null>(null);
+  const [eServiceCategory, setEServiceCategory] = useState<EServiceCategory>('syllabus');
+  const [eServiceName, setEServiceName] = useState('');
+  const [eServiceLink, setEServiceLink] = useState('');
+
+  const resetEServiceForm = () => {
+    setEditingEServiceId(null);
+    setEServiceName('');
+    setEServiceLink('');
+  };
+
+  const handlePublishOrUpdateEService = async () => {
+    if (!eServiceName.trim()) {
+      showToast('Name Required', 'Please enter the Syllabus or PYQ folder name.', 'error');
+      return;
+    }
+    let normalizedLink = eServiceLink.trim();
+    if (normalizedLink && !/^(https?:\/\/|\/)/i.test(normalizedLink)) {
+      normalizedLink = `https://${normalizedLink}`;
+    }
+    const existingList = Array.isArray(form.eServicesItems) ? form.eServicesItems : [];
+    const nowIso = new Date().toISOString();
+
+    let nextItems: EServiceItem[];
+    if (editingEServiceId) {
+      nextItems = existingList.map((item) =>
+        item.id === editingEServiceId
+          ? {
+              ...item,
+              category: eServiceCategory,
+              name: eServiceName.trim(),
+              link: normalizedLink || undefined,
+              updatedAt: nowIso,
+            }
+          : item
+      );
+    } else {
+      const newItem: EServiceItem = {
+        id: `eservice-${Date.now()}`,
+        category: eServiceCategory,
+        name: eServiceName.trim(),
+        link: normalizedLink || undefined,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      nextItems = [newItem, ...existingList];
+    }
+
+    const updatedForm: SiteContent = {
+      ...form,
+      eServicesItems: nextItems,
+    };
+    setForm(updatedForm);
+    resetEServiceForm();
+
+    setIsSaving(true);
+    const ok = await updateSiteContent(updatedForm);
+    setIsSaving(false);
+    if (ok) {
+      const label = eServiceCategory === 'syllabus' ? 'Syllabus' : 'PYQ';
+      showToast(
+        editingEServiceId ? `${label} Updated` : `${label} Published`,
+        normalizedLink
+          ? `Entry published with hidden folder link enabled on the View ${label} button.`
+          : `Entry published without link (View ${label} button disabled).`,
+        'success'
+      );
+    }
+  };
+
+  const handleEditEServiceItem = (item: EServiceItem) => {
+    setEditingEServiceId(item.id);
+    setEServiceCategory(item.category);
+    setEServiceName(item.name);
+    setEServiceLink(item.link || '');
+  };
+
+  const handleDeleteEServiceItem = async (id: string) => {
+    const existingList = Array.isArray(form.eServicesItems) ? form.eServicesItems : [];
+    const nextItems = existingList.filter((item) => item.id !== id);
+    const updatedForm: SiteContent = {
+      ...form,
+      eServicesItems: nextItems,
+    };
+    setForm(updatedForm);
+    if (editingEServiceId === id) resetEServiceForm();
+    setIsSaving(true);
+    await updateSiteContent(updatedForm);
+    setIsSaving(false);
+    showToast('Entry Deleted', 'E-Services item removed.', 'info');
+  };
 
   const handleCaBannerFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -692,6 +796,204 @@ export default function AdminSiteContentCmsPage() {
           ) : (
             <div className="p-4 bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-500">
               No Daily Current Affair MCQ banners uploaded yet. Choose an image and date above to publish.
+            </div>
+          )}
+        </div>
+
+        {/* 0C. E-Services Manager (1. Syllabus & 2. PYQs with Hidden Folder Links) */}
+        <div className="bg-white rounded-2xl border-2 border-[#0056b3]/25 p-6 shadow-xs space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-blue-50 text-[#0056b3] border border-blue-200 text-[11px] font-bold uppercase tracking-wide mb-1.5">
+                <Layers className="w-3.5 h-3.5" /> E-Services Portal Manager
+              </span>
+              <h2 className="text-base font-bold text-[#0a0e2a]">
+                E-Services: 1. Syllabus &amp; 2. PYQs (With Hidden Folder Links)
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Post Syllabus and PYQs with their folder link. After publishing, the link is hidden and accessible only via the <strong>View Syllabus</strong> or <strong>View PYQ</strong> button (enabled when a link is provided, disabled if left blank).
+              </p>
+            </div>
+            <div className="px-3 py-1.5 bg-slate-100 border border-slate-200 text-slate-700 text-xs font-extrabold shrink-0 self-start">
+              {(form.eServicesItems || []).length} Published Item(s)
+            </div>
+          </div>
+
+          {/* Add / Edit E-Services Form */}
+          <div className="p-4 sm:p-5 bg-slate-50 border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                <Plus className="w-4 h-4 text-[#0056b3]" />
+                {editingEServiceId ? 'Edit E-Services Entry' : 'Post New Syllabus or PYQ'}
+              </span>
+              {editingEServiceId && (
+                <button
+                  type="button"
+                  onClick={resetEServiceForm}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 underline cursor-pointer"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+              <div className="sm:col-span-3">
+                <label className="font-bold text-slate-700 block mb-1">Subsection *</label>
+                <select
+                  value={eServiceCategory}
+                  onChange={(e) => setEServiceCategory(e.target.value as EServiceCategory)}
+                  className="w-full px-3.5 py-2 border border-slate-200 bg-white text-xs font-bold"
+                >
+                  <option value="syllabus">1. Syllabus</option>
+                  <option value="pyqs">2. PYQs</option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-9">
+                <label className="font-bold text-slate-700 block mb-1">
+                  {eServiceCategory === 'syllabus' ? 'Syllabus Name *' : 'PYQ Name *'}
+                </label>
+                <input
+                  type="text"
+                  value={eServiceName}
+                  onChange={(e) => setEServiceName(e.target.value)}
+                  placeholder={
+                    eServiceCategory === 'syllabus'
+                      ? 'e.g. Tripura TET Paper-I & II Complete Syllabus 2026'
+                      : 'e.g. Tripura TET & STGT Previous Year Questions Folder'
+                  }
+                  className="w-full px-3.5 py-2 border border-slate-200 bg-white text-xs"
+                />
+              </div>
+
+              <div className="sm:col-span-9">
+                <label className="font-bold text-slate-700 flex items-center gap-1.5 mb-1">
+                  <Link2 className="w-3.5 h-3.5 text-[#0056b3]" />
+                  <span>Folder Link (Optional — Hidden after publish)</span>
+                </label>
+                <input
+                  type="text"
+                  value={eServiceLink}
+                  onChange={(e) => setEServiceLink(e.target.value)}
+                  placeholder="Paste folder URL (leave empty to keep View button disabled)..."
+                  className="w-full px-3.5 py-2 border border-slate-200 bg-white text-xs"
+                />
+              </div>
+
+              <div className="sm:col-span-3 flex items-end">
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={handlePublishOrUpdateEService}
+                  className="w-full py-2 px-4 bg-[#0056b3] hover:bg-[#1e3a8a] text-white font-extrabold text-xs cursor-pointer shadow-xs disabled:opacity-50"
+                >
+                  {isSaving
+                    ? 'Saving...'
+                    : editingEServiceId
+                    ? 'Update Entry'
+                    : `Publish ${eServiceCategory === 'syllabus' ? 'Syllabus' : 'PYQ'}`}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Published E-Services List */}
+          {(form.eServicesItems || []).length > 0 ? (
+            <div className="space-y-2.5">
+              {(form.eServicesItems || []).map((item) => {
+                const hasLink = Boolean(item.link && item.link.trim().length > 0);
+                const isSyllabus = item.category === 'syllabus';
+                const viewBtnLabel = isSyllabus ? 'View Syllabus' : 'View PYQ';
+
+                return (
+                  <div
+                    key={item.id}
+                    className="p-3.5 border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`px-2 py-0.5 text-[10px] font-extrabold uppercase border ${
+                            isSyllabus
+                              ? 'bg-blue-50 text-[#0056b3] border-blue-200'
+                              : 'bg-orange-50 text-[#ea580c] border-orange-200'
+                          }`}
+                        >
+                          {isSyllabus ? '1. Syllabus' : '2. PYQs'}
+                        </span>
+                        {hasLink ? (
+                          <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Hidden Link Attached ({viewBtnLabel} Enabled)</span>
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold inline-flex items-center gap-1">
+                            <Lock className="w-3 h-3" />
+                            <span>No Link ({viewBtnLabel} Disabled)</span>
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs sm:text-sm font-extrabold text-[#0a0e2a] break-words">
+                        {item.name}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={!hasLink}
+                        onClick={() => {
+                          if (hasLink && item.link) {
+                            window.open(item.link, '_blank', 'noopener,noreferrer');
+                          }
+                        }}
+                        className={`px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 ${
+                          hasLink
+                            ? isSyllabus
+                              ? 'bg-[#0056b3] hover:bg-[#1e3a8a] text-white cursor-pointer'
+                              : 'bg-[#ea580c] hover:bg-orange-600 text-white cursor-pointer'
+                            : 'bg-slate-200 text-slate-500 border border-slate-300 cursor-not-allowed opacity-75'
+                        }`}
+                      >
+                        {hasLink ? (
+                          <>
+                            <span>{viewBtnLabel}</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="w-3 h-3" />
+                            <span>{viewBtnLabel}</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleEditEServiceItem(item)}
+                        className="px-2.5 py-1.5 border border-blue-200 bg-blue-50 text-[#0056b3] font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteEServiceItem(item.id)}
+                        className="p-1.5 border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer"
+                        title="Delete entry"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="p-4 bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-500">
+              No Syllabus or PYQs posted yet. Use the form above to publish entries.
             </div>
           )}
         </div>

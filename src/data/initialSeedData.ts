@@ -385,6 +385,18 @@ export interface SiteContent {
   studentDuesOverrides?: Record<string, StudentDuesOverride>;
   whatsappGroupUrl?: string;
   facebookProfileUrl?: string;
+  eServicesItems?: EServiceItem[];
+}
+
+export type EServiceCategory = 'syllabus' | 'pyqs';
+
+export interface EServiceItem {
+  id: string;
+  category: EServiceCategory;
+  name: string;
+  link?: string;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface DailyCaMcqBanner {
@@ -499,6 +511,7 @@ export const INITIAL_SEED_DATA: CgaDatabase = {
     whatsappGroupUrl: 'https://chat.whatsapp.com/',
     facebookProfileUrl: 'https://www.facebook.com/',
     dailyCaMcqBanners: [],
+    eServicesItems: [],
         standalonePackages: [
       {
         id: 'pkg-ttet-paper1-2026',

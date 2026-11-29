@@ -29,6 +29,9 @@ import {
   ChevronRight,
   Maximize2,
   Edit3,
+  FolderOpen,
+  FileText,
+  Layers,
 } from 'lucide-react';
 import { PublicHeader } from '@/components/layout/PublicHeader';
 import { PublicFooter } from '@/components/layout/PublicFooter';
@@ -76,7 +79,12 @@ export default function HomePage() {
   const [isCompressing, setIsCompressing] = useState(false);
   const [isSavingCampusPhoto, setIsSavingCampusPhoto] = useState(false);
   const [deleteCampusTarget, setDeleteCampusTarget] = useState<CampusGalleryImage | null>(null);
+  const [showEServicesModal, setShowEServicesModal] = useState(false);
   const campusFileInputRef = React.useRef<HTMLInputElement>(null);
+
+  const eServicesList = Array.isArray(siteContent.eServicesItems) ? siteContent.eServicesItems : [];
+  const syllabusCount = eServicesList.filter((item) => item.category === 'syllabus').length;
+  const pyqsCount = eServicesList.filter((item) => item.category === 'pyqs').length;
 
   const isAdmin = session?.role === 'ADMIN';
 
@@ -288,12 +296,14 @@ export default function HomePage() {
                     <CustomArrowRightSvg className="w-4 h-4" />
                   </Link>
 
-                  <Link
-                    href="/login"
-                    className="px-5 py-2.5 bg-white/[0.08] hover:bg-white/[0.14] border border-white/25 text-white font-semibold text-xs sm:text-sm transition-all inline-flex items-center gap-2"
+                  <button
+                    type="button"
+                    onClick={() => setShowEServicesModal(true)}
+                    className="px-5 py-2.5 bg-white/[0.08] hover:bg-white/[0.14] border border-white/25 text-white font-semibold text-xs sm:text-sm transition-all inline-flex items-center gap-2 cursor-pointer"
                   >
-                    <span>Student Login</span>
-                  </Link>
+                    <span>Explore E-Services</span>
+                    <CustomArrowRightSvg className="w-4 h-4" />
+                  </button>
 
                   <a
                     href={siteContent.whatsappGroupUrl || 'https://chat.whatsapp.com/'}
@@ -619,6 +629,117 @@ export default function HomePage() {
               <span>Open Daily Current Affair MCQs</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
+          </div>
+        </section>
+
+        {/* ==================== 2B-2. E-SERVICES SECTION (SYLLABUS & PYQS) ==================== */}
+        <section id="e-services" className="py-12 lg:py-16 bg-slate-50 border-b border-slate-200">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4">
+              <div>
+                <div className="inline-flex items-center gap-2 px-3 py-1 bg-blue-100/80 border border-blue-200 text-xs font-extrabold text-[#0056b3]">
+                  <Layers className="w-3.5 h-3.5 text-[#0056b3]" />
+                  <span>C.G.A Digital Resource Hub</span>
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0a0e2a] mt-2">
+                  E-Services
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-2xl">
+                  Select a subsection below to open and view official examination Syllabus folders and Previous Year Question Papers (PYQs).
+                </p>
+              </div>
+              {isAdmin && (
+                <Link
+                  href="/admin/e-services"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0056b3] hover:bg-[#1e3a8a] text-white text-xs font-bold shadow-xs transition-all shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Manage E-Services (Syllabus &amp; PYQs)</span>
+                </Link>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Subsection 1: Syllabus */}
+              <div className="bg-white border-2 border-slate-200 hover:border-[#0056b3] p-6 sm:p-7 shadow-xs transition-all flex flex-col justify-between gap-6">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-50 border border-blue-200 text-[#0056b3] text-xs font-extrabold uppercase tracking-wider">
+                      1. Syllabus
+                    </span>
+                    <span className="text-xs font-bold text-slate-500">
+                      {syllabusCount} {syllabusCount === 1 ? 'Folder' : 'Folders'} Available
+                    </span>
+                  </div>
+                  <div className="flex items-start gap-3.5">
+                    <div className="w-12 h-12 bg-blue-50 border border-blue-200 text-[#0056b3] flex items-center justify-center shrink-0">
+                      <BookOpen className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h3 className="text-lg sm:text-xl font-extrabold text-[#0a0e2a]">
+                        Official Exam Syllabus
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                        Browse and view updated examination syllabus folders for Tripura TET, STGT, TPSC, TCS/TPS, JRBT, SSC, Banking &amp; Board exams.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
+                  <span className="text-xs font-semibold text-slate-500">
+                    Click to open the Syllabus directory
+                  </span>
+                  <Link
+                    href="/e-services/syllabus"
+                    className="px-5 py-2.5 bg-[#0056b3] hover:bg-[#1e3a8a] text-white font-bold text-xs sm:text-sm shadow-xs inline-flex items-center gap-2 transition-all shrink-0"
+                  >
+                    <span>Explore Syllabus</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </div>
+              </div>
+
+              {/* Subsection 2: PYQs */}
+              <div className="bg-white border-2 border-slate-200 hover:border-[#ea580c] p-6 sm:p-7 shadow-xs transition-all flex flex-col justify-between gap-6">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-orange-50 border border-orange-200 text-[#ea580c] text-xs font-extrabold uppercase tracking-wider">
+                      2. PYQs
+                    </span>
+                    <span className="text-xs font-bold text-slate-500">
+                      {pyqsCount} {pyqsCount === 1 ? 'Folder' : 'Folders'} Available
+                    </span>
+                  </div>
+                  <div className="flex items-start gap-3.5">
+                    <div className="w-12 h-12 bg-orange-50 border border-orange-200 text-[#ea580c] flex items-center justify-center shrink-0">
+                      <FileText className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h3 className="text-lg sm:text-xl font-extrabold text-[#0a0e2a]">
+                        Previous Year Questions (PYQs)
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                        Access authentic Previous Year Question Paper archives and folder repositories posted by Career Guidance Academy.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
+                  <span className="text-xs font-semibold text-slate-500">
+                    Click to open the PYQs directory
+                  </span>
+                  <Link
+                    href="/e-services/pyqs"
+                    className="px-5 py-2.5 bg-[#ea580c] hover:bg-orange-600 text-white font-bold text-xs sm:text-sm shadow-xs inline-flex items-center gap-2 transition-all shrink-0"
+                  >
+                    <span>Explore PYQs</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -1129,6 +1250,101 @@ export default function HomePage() {
       </main>
 
       <PublicFooter />
+
+      {/* Explore E-Services Selection Modal (Triggered by Explore E-Services button in Hero) */}
+      {showEServicesModal && (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4 animate-in fade-in duration-150"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowEServicesModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border-2 border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-5 text-slate-800"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-4">
+              <div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-blue-50 border border-blue-200 text-[#0056b3] text-[11px] font-extrabold uppercase tracking-wider">
+                  <Layers className="w-3.5 h-3.5" /> C.G.A E-Services Portal
+                </span>
+                <h3 className="text-lg sm:text-xl font-extrabold text-[#0a0e2a] mt-1.5">
+                  Explore E-Services
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Select an option below to open the dedicated page and view available folders.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEServicesModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer transition-colors"
+                aria-label="Close E-Services Modal"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Option 1: Syllabus */}
+              <Link
+                href="/e-services/syllabus"
+                onClick={() => setShowEServicesModal(false)}
+                className="group p-5 border-2 border-slate-200 hover:border-[#0056b3] bg-slate-50/70 hover:bg-blue-50/40 transition-all flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2.5">
+                  <div className="w-11 h-11 bg-[#0056b3] text-white flex items-center justify-center shadow-xs">
+                    <BookOpen className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0056b3]">
+                      Option 01
+                    </span>
+                    <h4 className="text-base font-extrabold text-[#0a0e2a] group-hover:text-[#0056b3] transition-colors">
+                      1. Syllabus
+                    </h4>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      View official examination syllabus folders posted by C.G.A.
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0056b3] pt-2 border-t border-slate-200/80">
+                  <span>Open Syllabus Page</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </span>
+              </Link>
+
+              {/* Option 2: PYQs */}
+              <Link
+                href="/e-services/pyqs"
+                onClick={() => setShowEServicesModal(false)}
+                className="group p-5 border-2 border-slate-200 hover:border-[#ea580c] bg-slate-50/70 hover:bg-orange-50/40 transition-all flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2.5">
+                  <div className="w-11 h-11 bg-[#ea580c] text-white flex items-center justify-center shadow-xs">
+                    <FileText className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#ea580c]">
+                      Option 02
+                    </span>
+                    <h4 className="text-base font-extrabold text-[#0a0e2a] group-hover:text-[#ea580c] transition-colors">
+                      2. PYQs
+                    </h4>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      View Previous Year Question Papers (PYQs) folders.
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#ea580c] pt-2 border-t border-slate-200/80">
+                  <span>Open PYQs Page</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </span>
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Announcement Confirmation Dialog */}
       <ConfirmDialog

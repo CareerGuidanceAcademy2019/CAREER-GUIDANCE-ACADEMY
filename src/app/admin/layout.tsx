@@ -26,6 +26,7 @@ import {
   Coins,
   KeyRound,
   UserCheck,
+  Layers,
 } from 'lucide-react';
 import { CGALogo } from '@/components/ui/CGALogo';
 import { PortalContentSkeleton } from '@/components/ui/PageSkeleton';
@@ -44,6 +45,7 @@ const ADMIN_NAV = [
   { href: '/admin/courses', label: 'Courses & Batch Control', icon: BookOpen },
   { href: '/admin/faculty', label: 'Faculty Management', icon: GraduationCap },
   { href: '/admin/materials', label: 'Study Materials & Current Affairs', icon: FileText },
+  { href: '/admin/e-services', label: 'E-Services (Syllabus & PYQs)', icon: Layers },
   { href: '/admin/tests', label: 'Mock Tests & Ranks', icon: ClipboardCheck },
   { href: '/admin/achievements', label: 'Toppers & Achievements', icon: Trophy },
   { href: '/admin/announcements', label: 'Batch Announcements', icon: Bell },
