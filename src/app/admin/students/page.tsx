@@ -518,18 +518,18 @@ export default function AdminStudentsPage() {
 
       {/* Students Table */}
       <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-2xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+        <div className="w-full">
+          <table className="w-full table-fixed text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
-                <th className="py-3.5 px-4">Student</th>
-                <th className="py-3.5 px-4">Code & Contact</th>
-                <th className="py-3.5 px-4">Login Password</th>
-                <th className="py-3.5 px-4">Target Wing</th>
-                <th className="py-3.5 px-4">Enrolled Courses &amp; Mock Series</th>
-                <th className="py-3.5 px-4">Fee Status</th>
-                <th className="py-3.5 px-4">Account</th>
-                <th className="py-3.5 px-4 text-right">Actions</th>
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[11px]">
+                <th className="py-3 px-2.5 w-[16%]">Student</th>
+                <th className="py-3 px-2 w-[13%]">Code &amp; Contact</th>
+                <th className="py-3 px-2 w-[13%]">Login Password</th>
+                <th className="py-3 px-2 w-[11%]">Target Wing</th>
+                <th className="py-3 px-2.5 w-[22%]">Enrolled Courses &amp; Mock Series</th>
+                <th className="py-3 px-2 w-[9%]">Fee Status</th>
+                <th className="py-3 px-1.5 w-[6%]">Account</th>
+                <th className="py-3 px-2.5 w-[10%] text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -538,62 +538,64 @@ export default function AdminStudentsPage() {
                 const paid = stu.enrollments.reduce((acc, e) => acc + e.paidAmount, 0);
                 return (
                   <tr key={stu.id} className="hover:bg-slate-50/80">
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-3">
+                    <td className="py-3 px-2.5 align-middle">
+                      <div className="flex items-center gap-2 min-w-0">
                         <img
                           src={stu.photo}
                           alt={stu.name}
-                          className="w-9 h-9 rounded-full object-cover shrink-0"
+                          className="w-8 h-8 rounded-full object-cover shrink-0"
                         />
-                        <div>
-                          <p className="font-extrabold text-slate-900">{stu.name}</p>
-                          <p className="text-[11px] text-slate-500">{stu.qualification}</p>
+                        <div className="min-w-0">
+                          <p className="font-extrabold text-slate-900 break-words leading-tight">{stu.name}</p>
+                          <p className="text-[11px] text-slate-500 break-words leading-tight mt-0.5">{stu.qualification}</p>
                         </div>
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <span className="font-mono font-bold text-[#0056b3] block">
+                    <td className="py-3 px-2 align-middle">
+                      <span className="font-mono font-bold text-[#0056b3] block text-[11px] truncate">
                         {stu.studentCode}
                       </span>
-                      <MaskedData value={stu.phone} type="phone" subjectId={stu.studentCode} className="text-slate-500 text-xs" />
+                      <MaskedData value={stu.phone} type="phone" subjectId={stu.studentCode} className="text-slate-500 text-[11px]" />
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    <td className="py-3 px-2 align-middle">
                       {stu.password ? (
-                        <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-2 py-1 rounded-lg">
-                          <span className="font-mono text-xs font-semibold text-slate-800 tracking-wider">
+                        <div className="inline-flex flex-wrap items-center gap-1 bg-slate-50 border border-slate-200 px-1.5 py-1 rounded-lg max-w-full">
+                          <span className="font-mono text-[11px] font-semibold text-slate-800 tracking-wider break-all">
                             {revealedPasswords[stu.id] ? stu.password : '••••••••'}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => toggleRevealPassword(stu.id)}
-                            className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-                            title={revealedPasswords[stu.id] ? 'Hide Password' : 'Show Password'}
-                          >
-                            {revealedPasswords[stu.id] ? (
-                              <EyeOff className="w-3.5 h-3.5" />
-                            ) : (
-                              <Eye className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyPassword(stu.password || '')}
-                            className="p-1 text-slate-400 hover:text-[#0056b3] cursor-pointer"
-                            title="Copy Password"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setResetPwTarget(stu);
-                              setNewPwInput(stu.password || '');
-                            }}
-                            className="p-1 text-slate-400 hover:text-amber-600 cursor-pointer"
-                            title="Set / Change Password"
-                          >
-                            <KeyRound className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="inline-flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => toggleRevealPassword(stu.id)}
+                              className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                              title={revealedPasswords[stu.id] ? 'Hide Password' : 'Show Password'}
+                            >
+                              {revealedPasswords[stu.id] ? (
+                                <EyeOff className="w-3 h-3" />
+                              ) : (
+                                <Eye className="w-3 h-3" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyPassword(stu.password || '')}
+                              className="p-0.5 text-slate-400 hover:text-[#0056b3] cursor-pointer"
+                              title="Copy Password"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResetPwTarget(stu);
+                                setNewPwInput(stu.password || '');
+                              }}
+                              className="p-0.5 text-slate-400 hover:text-amber-600 cursor-pointer"
+                              title="Set / Change Password"
+                            >
+                              <KeyRound className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
                       ) : (
                         <button
@@ -602,15 +604,17 @@ export default function AdminStudentsPage() {
                             setResetPwTarget(stu);
                             setNewPwInput('');
                           }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 cursor-pointer whitespace-nowrap"
                           title="Set Login Password"
                         >
-                          <KeyRound className="w-3 h-3 text-amber-600" /> Set Password
+                          <KeyRound className="w-3 h-3 text-amber-600 shrink-0" /> Set Password
                         </button>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 font-semibold text-slate-700">{stu.targetExam}</td>
-                    <td className="py-3.5 px-4 min-w-[220px]">
+                    <td className="py-3 px-2 align-middle font-semibold text-slate-700 break-words leading-snug text-[11px]">
+                      {stu.targetExam}
+                    </td>
+                    <td className="py-3 px-2.5 align-middle">
                       {(() => {
                         const stuSeries = seriesEnrollmentsOf(stu.id);
                         if (stu.enrollments.length === 0 && stuSeries.length === 0) {
@@ -621,7 +625,7 @@ export default function AdminStudentsPage() {
                             {stu.enrollments.map((e) => (
                               <span
                                 key={`c-${e.courseId}`}
-                                className="px-2.5 py-1 rounded-full bg-blue-50 text-[#0056b3] font-bold leading-tight"
+                                className="px-2 py-1 rounded-lg bg-blue-50 text-[#0056b3] font-bold leading-tight text-[11px] break-words"
                                 title="Course"
                               >
                                 {e.courseName || e.courseId}
@@ -630,7 +634,7 @@ export default function AdminStudentsPage() {
                             {stuSeries.map((se) => (
                               <span
                                 key={`s-${se.seriesId}`}
-                                className="px-2.5 py-1 rounded-full bg-orange-50 text-[#c2410c] font-bold leading-tight"
+                                className="px-2 py-1 rounded-lg bg-orange-50 text-[#c2410c] font-bold leading-tight text-[11px] break-words"
                                 title="Mock Test Series"
                               >
                                 Mock: {seriesNameOf(se.seriesId)}
@@ -640,21 +644,21 @@ export default function AdminStudentsPage() {
                         );
                       })()}
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <span className="block font-bold text-emerald-700">
+                    <td className="py-3 px-2 align-middle">
+                      <span className="block font-bold text-emerald-700 text-[11px] leading-tight">
                         Paid: ₹{paid.toLocaleString('en-IN')}
                       </span>
                       {due > 0 ? (
-                        <span className="text-[#dc2626] font-extrabold">
+                        <span className="text-[#dc2626] font-extrabold text-[11px] leading-tight block mt-0.5">
                           Due: ₹{due.toLocaleString('en-IN')}
                         </span>
                       ) : (
-                        <span className="text-slate-400">No Dues</span>
+                        <span className="text-slate-400 text-[11px] leading-tight block mt-0.5">No Dues</span>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    <td className="py-3 px-1.5 align-middle">
                       <span
-                        className={`px-2.5 py-0.5 rounded-full font-extrabold whitespace-nowrap ${
+                        className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-extrabold whitespace-nowrap ${
                           stu.status === 'Active'
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                             : 'bg-red-50 text-[#dc2626] border border-red-200'
@@ -663,12 +667,12 @@ export default function AdminStudentsPage() {
                         {stu.status}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
+                    <td className="py-3 px-2.5 align-middle text-right">
+                      <div className="inline-flex items-center justify-end gap-1 flex-wrap">
                         <button
                           type="button"
                           onClick={() => setInspectingStudent(stu)}
-                          className="p-2 rounded-xl bg-blue-50 text-[#0056b3] hover:bg-blue-100 cursor-pointer"
+                          className="p-1.5 rounded-lg bg-blue-50 text-[#0056b3] hover:bg-blue-100 cursor-pointer"
                           title="View 360° Student Detail"
                         >
                           <Eye className="w-3.5 h-3.5" />
@@ -679,7 +683,7 @@ export default function AdminStudentsPage() {
                             setIsNewStudent(false);
                             setEditingStudent({ ...stu });
                           }}
-                          className="p-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+                          className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
                           title="Edit Student"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
@@ -687,7 +691,7 @@ export default function AdminStudentsPage() {
                         <button
                           type="button"
                           onClick={() => toggleStudentStatus(stu.id)}
-                          className="p-2 rounded-xl bg-amber-50 text-[#ea580c] hover:bg-amber-100 cursor-pointer"
+                          className="p-1.5 rounded-lg bg-amber-50 text-[#ea580c] hover:bg-amber-100 cursor-pointer"
                           title={stu.status === 'Active' ? 'Deactivate Student' : 'Activate Student'}
                         >
                           <Power className="w-3.5 h-3.5" />
@@ -695,7 +699,7 @@ export default function AdminStudentsPage() {
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(stu)}
-                          className="p-2 rounded-xl bg-red-50 text-[#dc2626] hover:bg-red-100 cursor-pointer"
+                          className="p-1.5 rounded-lg bg-red-50 text-[#dc2626] hover:bg-red-100 cursor-pointer"
                           title="Delete Student"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
