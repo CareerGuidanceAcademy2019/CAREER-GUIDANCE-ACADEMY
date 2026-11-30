@@ -484,10 +484,11 @@ const toSeriesAttempt = (r: Row, studentName: string, studentCode: string, stude
   rank: r.rank ?? null,
 });
 
-// Fast Short-TTL Cache (15s) so Admin course edits, fee updates, deletions, and live class updates reflect immediately for students
-const CACHE_TTL_MS = 15 * 1000;
+// 2-Minute Short-TTL Cache so public/student navigation doesn't re-invoke serverless functions every 15s,
+// while Admin edits and student mutations still call invalidateDbCache() + refresh(true) immediately.
+const CACHE_TTL_MS = 120 * 1000;
 const PUBLIC_BOOTSTRAP_CACHE_KEY = 'cga_public_bootstrap_v5';
-const PUBLIC_BOOTSTRAP_TTL_MS = 15 * 1000;
+const PUBLIC_BOOTSTRAP_TTL_MS = 120 * 1000;
 let dbCache: { data: CgaDatabase; timestamp: number; sessionKey: string } | null = null;
 let pendingLoadPromise: Promise<CgaDatabase> | null = null;
 

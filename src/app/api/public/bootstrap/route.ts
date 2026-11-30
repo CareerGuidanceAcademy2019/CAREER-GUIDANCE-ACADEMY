@@ -90,8 +90,11 @@ export async function GET(request: Request) {
       online_class_link: null,
     }));
 
-    // Always serve fresh catalog data so Admin course edits, fee updates, deletions, and live class updates appear immediately for students
-    const cacheHeader = 'private, no-cache, no-store, must-revalidate';
+    // Cache public catalog at Vercel Edge CDN for 60s (with 5-min SWR) to save Serverless Active CPU,
+    // while allowing instant bypass via ?bust= when an Admin updates or force-refreshes.
+    const cacheHeader = bust
+      ? 'private, no-cache, no-store, must-revalidate'
+      : 'public, s-maxage=60, stale-while-revalidate=300';
 
     return NextResponse.json(
       {

@@ -207,6 +207,25 @@ export async function POST(request: Request) {
       mergedContent.eServicesItems = newContent.eServicesItems;
     }
 
+    // Offload any Daily Current Affair MCQ banner base64 images to Supabase Storage `media` bucket
+    if (Array.isArray(newContent.dailyCaMcqBanners)) {
+      const processedBanners = await Promise.all(
+        newContent.dailyCaMcqBanners.map(async (banner: any, idx: number) => {
+          if (banner && isRasterDataUrl(banner.imageUrl)) {
+            const publicUrl = await uploadDataUrlToMedia(
+              adminSupabase,
+              banner.imageUrl,
+              'misc',
+              String(banner.id || `ca-banner-${Date.now()}-${idx}`)
+            );
+            return { ...banner, imageUrl: publicUrl };
+          }
+          return banner;
+        })
+      );
+      mergedContent.dailyCaMcqBanners = processedBanners;
+    }
+
     // 3. Upsert into site_content singleton
     const { error: upsertErr } = await adminSupabase.from('site_content').upsert(
       {

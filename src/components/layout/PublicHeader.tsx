@@ -101,7 +101,6 @@ export function PublicHeader({ variant = 'default' }: PublicHeaderProps) {
               <Link
                 key={item.href}
                 href={item.href}
-                prefetch={true}
                 className={`px-2 xl:px-3 py-2 rounded-lg text-xs xl:text-sm font-medium whitespace-nowrap transition-all ${
                   isActive
                     ? 'bg-slate-100 text-[#0056b3] font-semibold'
@@ -188,7 +187,6 @@ export function PublicHeader({ variant = 'default' }: PublicHeaderProps) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  prefetch={true}
                   onClick={() => setMobileOpen(false)}
                   className={`px-3.5 py-2.5 rounded-xl text-sm font-semibold ${
                     isActive
