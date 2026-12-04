@@ -321,7 +321,7 @@ export default function RegisterPage() {
               </p>
             </div>
             <img
-              src="/cga-logo.webp"
+              src="/cga-logo.webp?v=2"
               alt="C.G.A Logo"
               width={64}
               height={64}

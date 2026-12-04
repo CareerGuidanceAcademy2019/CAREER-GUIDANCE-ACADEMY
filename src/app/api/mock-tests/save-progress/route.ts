@@ -28,33 +28,27 @@ export async function POST(request: Request) {
     }
 
     const admin = createAdminSupabase();
+    const nowIso = new Date().toISOString();
 
-    // Find active in-progress attempt for this student and test
-    const { data: inProgress } = await admin
+    // Single-query update on active in-progress attempt; only insert if 0 rows matched
+    const { data: updatedRows, error: updErr } = await admin
       .from('mock_attempts')
-      .select('id, answers')
+      .update({ answers })
       .eq('test_id', testId)
       .eq('student_id', user.id)
       .is('submitted_at', null)
-      .order('started_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .select('id');
 
-    if (inProgress) {
-      const mergedAnswers = {
-        ...((inProgress.answers as Record<string, number>) || {}),
-        ...answers,
-      };
-      await admin
-        .from('mock_attempts')
-        .update({ answers: mergedAnswers })
-        .eq('id', inProgress.id);
+    if (updErr) {
+      return NextResponse.json({ error: updErr.message }, { status: 500 });
+    }
 
+    if (updatedRows && updatedRows.length > 0) {
       return NextResponse.json({
         success: true,
-        attemptId: inProgress.id,
-        savedCount: Object.keys(mergedAnswers).length,
-        savedAt: new Date().toISOString(),
+        attemptId: updatedRows[0].id,
+        savedCount: Object.keys(answers).length,
+        savedAt: nowIso,
       });
     }
 
@@ -64,7 +58,7 @@ export async function POST(request: Request) {
       .insert({
         test_id: testId,
         student_id: user.id,
-        started_at: new Date().toISOString(),
+        started_at: nowIso,
         attempt_number: 1,
         answers,
       })
@@ -75,7 +69,7 @@ export async function POST(request: Request) {
       success: true,
       attemptId: created?.id ?? null,
       savedCount: Object.keys(answers).length,
-      savedAt: new Date().toISOString(),
+      savedAt: nowIso,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to save progress';

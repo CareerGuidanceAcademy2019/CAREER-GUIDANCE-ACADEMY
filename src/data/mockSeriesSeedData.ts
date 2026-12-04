@@ -10,6 +10,7 @@ export interface MockSeries {
   highlights: string[];
   status: 'Open' | 'Closed' | 'Archived';
   startsOn: string;
+  createdAt?: string;
 }
 
 export interface MockSubject {
@@ -50,6 +51,7 @@ export interface SeriesMockTest {
   retentionDays?: number;
   archiveDownloadedAt?: string | null;
   purgeRequiresArchive?: boolean;
+  createdAt?: string;
 }
 
 export interface MockQuestionPaper {

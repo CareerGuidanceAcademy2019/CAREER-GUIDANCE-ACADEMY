@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createAdminSupabase } from '@/lib/supabase/server';
 
-// Short 10s in-memory cache so 100+ concurrent students polling status hit the DB only once per 10s
+// Short 10s in-memory cache (capped at 500 entries) so concurrent students polling status hit the DB at most once per 10s
 const statusCache = new Map<string, { payload: any; expiresAt: number }>();
+const MAX_STATUS_CACHE_SIZE = 500;
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -15,7 +16,11 @@ export async function GET(request: Request) {
   const nowMs = Date.now();
   const cached = statusCache.get(testId);
   if (cached && nowMs < cached.expiresAt) {
-    return NextResponse.json(cached.payload);
+    return NextResponse.json(cached.payload, {
+      headers: {
+        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
+      },
+    });
   }
 
   try {
@@ -64,8 +69,21 @@ export async function GET(request: Request) {
       attemptsAllowed: test.attempts_allowed || 1,
     };
 
+    if (statusCache.size >= MAX_STATUS_CACHE_SIZE) {
+      for (const [k, v] of statusCache.entries()) {
+        if (nowMs >= v.expiresAt) statusCache.delete(k);
+      }
+      if (statusCache.size >= MAX_STATUS_CACHE_SIZE) {
+        const firstKey = statusCache.keys().next().value;
+        if (firstKey) statusCache.delete(firstKey);
+      }
+    }
     statusCache.set(testId, { payload, expiresAt: nowMs + 10000 });
-    return NextResponse.json(payload);
+    return NextResponse.json(payload, {
+      headers: {
+        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
+      },
+    });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Status check failed';
     // Fail-open on unexpected exception so active test takers are never kicked out mid-exam

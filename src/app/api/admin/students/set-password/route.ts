@@ -3,7 +3,7 @@ import { createAdminSupabase, requireAdmin } from '@/lib/supabase/server';
 import { checkRateLimit, createRateLimitResponse, getClientIp, RATE_LIMIT_RULES } from '@/lib/rateLimit';
 
 export async function POST(request: Request) {
-  const adminId = await requireAdmin();
+  const adminId = await requireAdmin(request);
   if (!adminId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const ip = getClientIp(request);
@@ -28,27 +28,33 @@ export async function POST(request: Request) {
 
     const admin = createAdminSupabase();
 
-    // 1. Update Auth user password
+    // Verify target is strictly a student account (never allow modifying admin/faculty passwords via this endpoint)
+    const { data: targetProfile, error: targetErr } = await admin
+      .from('profiles')
+      .select('id, role')
+      .eq('id', studentId)
+      .maybeSingle();
+
+    if (targetErr || !targetProfile) {
+      return NextResponse.json({ error: 'Student account not found.' }, { status: 404 });
+    }
+    if (targetProfile.role !== 'student') {
+      return NextResponse.json(
+        { error: 'Forbidden: Only student passwords can be updated from this endpoint.' },
+        { status: 403 }
+      );
+    }
+
+    // Update Auth user password without storing plaintext in user_metadata or profiles
     const { error: authErr } = await admin.auth.admin.updateUserById(studentId, {
       password: cleanPw,
-      user_metadata: {
-        login_password: cleanPw,
-      },
     });
 
     if (authErr) {
-      console.warn('[set-password] Auth user update error:', authErr);
-      // Fallback: Check if user exists in auth or only in profiles
-    }
-
-    // 2. Update profiles table login_password column
-    const { error: profErr } = await admin
-      .from('profiles')
-      .update({ login_password: cleanPw })
-      .eq('id', studentId);
-
-    if (profErr) {
-      return NextResponse.json({ error: profErr.message || 'Could not update student password.' }, { status: 500 });
+      return NextResponse.json(
+        { error: authErr.message || 'Could not update student auth password.' },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json({

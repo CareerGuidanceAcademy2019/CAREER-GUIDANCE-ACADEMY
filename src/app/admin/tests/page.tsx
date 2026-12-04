@@ -600,6 +600,93 @@ export default function AdminMockTestsPage() {
   // 'course_only' = Specific classroom or online batch only
   // 'combined' = Both mock series and course students permitted
   const [modalTargetScope, setModalTargetScope] = useState<'mock_series_only' | 'course_only' | 'combined'>('mock_series_only');
+  const MAX_MULTI_BATCHES = 5;
+  const [selectedSeriesIds, setSelectedSeriesIds] = useState<string[]>([]);
+  const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>([]);
+
+  const toggleSeriesSelection = (seriesId: string) => {
+    setSelectedSeriesIds((prev) => {
+      if (prev.includes(seriesId)) {
+        const next = prev.filter((id) => id !== seriesId);
+        if (editingTest && next.length > 0 && editingTest.seriesId === seriesId) {
+          const fallbackSeries = (db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).find(
+            (s) => s.id === next[0]
+          );
+          setEditingTest({
+            ...editingTest,
+            seriesId: next[0],
+            courseName: modalTargetScope === 'mock_series_only' ? (fallbackSeries?.name || editingTest.courseName) : editingTest.courseName,
+            batchName:
+              modalTargetScope === 'mock_series_only'
+                ? `${fallbackSeries?.name || 'Mock Series'} (Enrolled Students Only)`
+                : editingTest.batchName,
+          });
+        }
+        return next;
+      }
+      if (prev.length >= MAX_MULTI_BATCHES) {
+        showToast(
+          'Maximum 5 Batches Selected',
+          `You can select up to ${MAX_MULTI_BATCHES} Mock Test Series packages at a time.`,
+          'info'
+        );
+        return prev;
+      }
+      const next = [...prev, seriesId];
+      if (editingTest && next.length === 1) {
+        const sObj = (db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).find(
+          (s) => s.id === seriesId
+        );
+        setEditingTest({
+          ...editingTest,
+          seriesId,
+          courseName: modalTargetScope === 'mock_series_only' ? (sObj?.name || editingTest.courseName) : editingTest.courseName,
+          batchName:
+            modalTargetScope === 'mock_series_only'
+              ? `${sObj?.name || 'Mock Series'} (Enrolled Students Only)`
+              : editingTest.batchName,
+        });
+      }
+      return next;
+    });
+  };
+
+  const toggleCourseSelection = (courseId: string) => {
+    setSelectedCourseIds((prev) => {
+      if (prev.includes(courseId)) {
+        const next = prev.filter((id) => id !== courseId);
+        if (editingTest && next.length > 0 && editingTest.courseId === courseId) {
+          const fallbackCrs = db.courses.find((c) => c.id === next[0]);
+          setEditingTest({
+            ...editingTest,
+            courseId: next[0],
+            courseName: fallbackCrs?.name || editingTest.courseName,
+            batchName: fallbackCrs?.batchName || editingTest.batchName,
+          });
+        }
+        return next;
+      }
+      if (prev.length >= MAX_MULTI_BATCHES) {
+        showToast(
+          'Maximum 5 Batches Selected',
+          `You can select up to ${MAX_MULTI_BATCHES} Course Batches at a time.`,
+          'info'
+        );
+        return prev;
+      }
+      const next = [...prev, courseId];
+      if (editingTest && next.length === 1) {
+        const crs = db.courses.find((c) => c.id === courseId);
+        setEditingTest({
+          ...editingTest,
+          courseId,
+          courseName: crs?.name || editingTest.courseName,
+          batchName: crs?.batchName || editingTest.batchName,
+        });
+      }
+      return next;
+    });
+  };
 
   // Filters for Tab 1 Mock Tests
   const [testSearchQuery, setTestSearchQuery] = useState('');
@@ -621,6 +708,8 @@ export default function AdminMockTestsPage() {
 
     const defaultSeries = (db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL)[0];
     const defaultSubj = ALL_MOCK_SUBJECT_GROUPS[0].items[0];
+    setSelectedSeriesIds(defaultSeries ? [defaultSeries.id] : []);
+    setSelectedCourseIds(db.courses[0]?.id ? [db.courses[0].id] : []);
 
     setEditingTest({
       id: `mock-${Date.now()}`,
@@ -664,6 +753,8 @@ export default function AdminMockTestsPage() {
     const isCourse = Boolean(test.courseId && !test.seriesId && !test.courseName?.includes('Mock'));
     const scope = isMock ? 'mock_series_only' : isCourse ? 'course_only' : 'combined';
     setModalTargetScope(scope);
+    setSelectedSeriesIds(test.seriesId ? [test.seriesId] : []);
+    setSelectedCourseIds(test.courseId ? [test.courseId] : []);
     setEditingTest({ ...test, questionGroups: test.questionGroups || [] });
 
     // Fetch authoritative questions and passage groups from server so Passage Studio questions are always visible
@@ -1543,67 +1634,224 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
       return;
     }
 
-    // Prevent duplicate mock test title within the same mock test series
+    const allSeriesPool = db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL;
     const normTestTitle = finalEditingTest.title.trim().toLowerCase().replace(/\s+/g, ' ');
-    const duplicateExistingTest = (db.mockTests || []).find(
-      (t) =>
-        t.id !== finalEditingTest.id &&
-        (t.seriesId || '') === (finalEditingTest.seriesId || '') &&
-        (t.title || '').trim().toLowerCase().replace(/\s+/g, ' ') === normTestTitle
-    );
-    if (duplicateExistingTest) {
-      showToast(
-        'Duplicate Mock Test Blocked',
-        `A mock test titled "${duplicateExistingTest.title}" already exists in this series. Please enter a unique mock test title.`,
-        'error'
-      );
+    const computedMarks = finalEditingTest.questions.length * finalEditingTest.marksPerQuestion;
+
+    // Build target batch combinations (supports multi-batch up to 5 when creating a new test)
+    type PublishTarget = {
+      seriesId: string;
+      courseId: string;
+      courseName: string;
+      batchName: string;
+      label: string;
+    };
+
+    const targets: PublishTarget[] = [];
+
+    if (isNew) {
+      if (modalTargetScope === 'mock_series_only') {
+        const seriesIds = (selectedSeriesIds.length > 0 ? selectedSeriesIds : [finalEditingTest.seriesId || allSeriesPool[0]?.id])
+          .filter(Boolean)
+          .slice(0, MAX_MULTI_BATCHES);
+        if (seriesIds.length === 0) {
+          showToast('Mock Series Required', 'Please select at least 1 Mock Test Series package (up to 5).', 'error');
+          return;
+        }
+        for (const sId of seriesIds) {
+          const sObj = allSeriesPool.find((s) => s.id === sId);
+          targets.push({
+            seriesId: sId,
+            courseId: '',
+            courseName: sObj?.name || 'Dedicated Mock Test Series Package',
+            batchName: `${sObj?.name || 'Mock Series'} (Enrolled Students Only)`,
+            label: sObj?.name || sId,
+          });
+        }
+      } else if (modalTargetScope === 'course_only') {
+        const courseIds = (selectedCourseIds.length > 0 ? selectedCourseIds : [finalEditingTest.courseId])
+          .filter(Boolean)
+          .slice(0, MAX_MULTI_BATCHES);
+        if (courseIds.length === 0) {
+          showToast('Course Batch Required', 'Please select at least 1 Course Batch (up to 5).', 'error');
+          return;
+        }
+        for (const cId of courseIds) {
+          const crs = db.courses.find((c) => c.id === cId);
+          if (!crs) continue;
+          targets.push({
+            seriesId: finalEditingTest.seriesId || allSeriesPool[0]?.id || 'series-ttet-paper1',
+            courseId: crs.id,
+            courseName: crs.name,
+            batchName: crs.batchName,
+            label: `${crs.name} (${crs.batchName})`,
+          });
+        }
+      } else {
+        // combined mode: allow up to 5 series and/or up to 5 course batches
+        const seriesIds = (selectedSeriesIds.length > 0 ? selectedSeriesIds : [finalEditingTest.seriesId || allSeriesPool[0]?.id])
+          .filter(Boolean)
+          .slice(0, MAX_MULTI_BATCHES);
+        const courseIds = (selectedCourseIds.length > 0 ? selectedCourseIds : [finalEditingTest.courseId])
+          .filter(Boolean)
+          .slice(0, MAX_MULTI_BATCHES);
+        if (seriesIds.length === 0 || courseIds.length === 0) {
+          showToast(
+            'Batch Selection Required',
+            'Please select at least 1 Mock Test Series package and 1 Course Batch for Combined Access.',
+            'error'
+          );
+          return;
+        }
+        for (const sId of seriesIds) {
+          const sObj = allSeriesPool.find((s) => s.id === sId);
+          for (const cId of courseIds) {
+            const crs = db.courses.find((c) => c.id === cId);
+            if (!crs) continue;
+            targets.push({
+              seriesId: sId,
+              courseId: crs.id,
+              courseName: crs.name,
+              batchName: `${sObj?.name || 'Mock Series'} + ${crs.batchName}`,
+              label: `${sObj?.name || sId} + ${crs.batchName}`,
+            });
+          }
+        }
+      }
+    } else {
+      // Editing an existing single mock test
+      const seriesObj = allSeriesPool.find((s) => s.id === finalEditingTest.seriesId);
+      if (modalTargetScope === 'mock_series_only') {
+        targets.push({
+          seriesId: finalEditingTest.seriesId || allSeriesPool[0]?.id || 'series-ttet-paper1',
+          courseId: '',
+          courseName: seriesObj?.name || 'Dedicated Mock Test Series Package',
+          batchName: `${seriesObj?.name || 'Mock Series'} (Enrolled Students Only)`,
+          label: seriesObj?.name || 'Mock Series',
+        });
+      } else if (modalTargetScope === 'course_only') {
+        const crs = db.courses.find((c) => c.id === finalEditingTest.courseId);
+        if (!crs) {
+          showToast('Course Batch Required', 'Please select a specific course batch for this test.', 'error');
+          return;
+        }
+        targets.push({
+          seriesId: finalEditingTest.seriesId || allSeriesPool[0]?.id || 'series-ttet-paper1',
+          courseId: crs.id,
+          courseName: crs.name,
+          batchName: crs.batchName,
+          label: `${crs.name} (${crs.batchName})`,
+        });
+      } else {
+        const crs = db.courses.find((c) => c.id === finalEditingTest.courseId);
+        targets.push({
+          seriesId: finalEditingTest.seriesId || allSeriesPool[0]?.id || 'series-ttet-paper1',
+          courseId: crs?.id || '',
+          courseName: crs?.name || 'Course Batch',
+          batchName: `${seriesObj?.name || 'Mock Series'} + ${crs?.batchName || 'Course Batch'}`,
+          label: `${seriesObj?.name || 'Mock Series'} + ${crs?.batchName || 'Course Batch'}`,
+        });
+      }
+    }
+
+    if (targets.length === 0) {
+      showToast('Batch Selection Required', 'Please select at least one target batch before saving.', 'error');
       return;
     }
 
-    const seriesObj = (db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).find(
-      (s) => s.id === finalEditingTest.seriesId
-    );
-
-    let finalCourseId = finalEditingTest.courseId;
-    let finalCourseName = finalEditingTest.courseName;
-    let finalBatchName = finalEditingTest.batchName;
-
-    if (modalTargetScope === 'mock_series_only') {
-      finalCourseId = '';
-      finalCourseName = seriesObj?.name || 'Dedicated Mock Test Series Package';
-      finalBatchName = `${seriesObj?.name || 'Mock Series'} (Enrolled Students Only)`;
-    } else if (modalTargetScope === 'course_only') {
-      const crs = db.courses.find((c) => c.id === finalEditingTest.courseId);
-      if (!crs) {
-        showToast('Course Batch Required', 'Please select a specific course batch for this test.', 'error');
+    // Prevent duplicate mock test title within ANY target (seriesId, courseId) batch
+    for (const tgt of targets) {
+      const duplicateExistingTest = (db.mockTests || []).find(
+        (t) =>
+          t.id !== finalEditingTest.id &&
+          (t.seriesId || '') === (tgt.seriesId || '') &&
+          (t.courseId || '') === (tgt.courseId || '') &&
+          (t.title || '').trim().toLowerCase().replace(/\s+/g, ' ') === normTestTitle
+      );
+      if (duplicateExistingTest) {
+        showToast(
+          'Duplicate Mock Test Blocked',
+          `A mock test titled "${duplicateExistingTest.title}" already exists in "${tgt.label}". Please enter a unique title or deselect that batch.`,
+          'error'
+        );
         return;
       }
-      finalCourseId = crs.id;
-      finalCourseName = crs.name;
-      finalBatchName = crs.batchName;
-    } else if (modalTargetScope === 'combined') {
-      const crs = db.courses.find((c) => c.id === finalEditingTest.courseId);
-      finalCourseId = crs?.id || '';
-      finalCourseName = crs?.name || 'Course Batch';
-      finalBatchName = `${seriesObj?.name || 'Mock Series'} + ${crs?.batchName || 'Course Batch'}`;
     }
 
-    const computedMarks = finalEditingTest.questions.length * finalEditingTest.marksPerQuestion;
-    const testToSave = {
-      ...finalEditingTest,
-      totalMarks: computedMarks,
-      courseId: finalCourseId,
-      courseName: finalCourseName,
-      batchName: finalBatchName,
-      syncQuestions: true,
-    };
+    const baseTs = Date.now();
+    const testsToPublish: (MockTest & { syncQuestions: boolean })[] = targets.map((tgt, idx) => {
+      const testId = !isNew || idx === 0 ? finalEditingTest.id : `mock-${baseTs}-${idx + 1}`;
+      const matchedSubInTarget = (db.mockSubjects || []).find(
+        (sub) =>
+          sub.seriesId === tgt.seriesId &&
+          sub.name.toLowerCase() === (finalEditingTest.subject || '').toLowerCase()
+      );
+
+      // For cloned batch copies (idx > 0), generate unique group & question IDs so Postgres PKs never collide
+      const groupIdRemap = new Map<string, string>();
+      const clonedGroups = (finalEditingTest.questionGroups || []).map((g, gIdx) => {
+        if (!isNew || idx === 0) return g;
+        const newGrpId = `grp-${baseTs}-${idx + 1}-${gIdx + 1}`;
+        if (g.id) groupIdRemap.set(g.id, newGrpId);
+        return {
+          ...g,
+          id: newGrpId,
+          testId,
+        };
+      });
+
+      const clonedQuestions = (finalEditingTest.questions || []).map((q, qIdx) => {
+        if (!isNew || idx === 0) return q;
+        return {
+          ...q,
+          id: `q-${baseTs}-${idx + 1}-${qIdx + 1}`,
+          groupId: q.groupId ? groupIdRemap.get(q.groupId) || null : null,
+        };
+      });
+
+      return {
+        ...finalEditingTest,
+        id: testId,
+        seriesId: tgt.seriesId,
+        subjectId: matchedSubInTarget?.id ?? (idx === 0 ? finalEditingTest.subjectId : undefined),
+        totalMarks: computedMarks,
+        courseId: tgt.courseId,
+        courseName: tgt.courseName,
+        batchName: tgt.batchName,
+        questions: clonedQuestions,
+        questionGroups: clonedGroups,
+        syncQuestions: true,
+      };
+    });
 
     if (isNew) {
-      setJustCreatedTest({ id: testToSave.id, title: testToSave.title });
+      setJustCreatedTest({
+        id: testsToPublish[0].id,
+        title:
+          testsToPublish.length > 1
+            ? `${testsToPublish[0].title} (Published to ${testsToPublish.length} batches)`
+            : testsToPublish[0].title,
+      });
     }
 
     setEditingTest(null);
-    await saveMockTest(testToSave as MockTest, isNew);
+
+    if (testsToPublish.length === 1) {
+      await saveMockTest(testsToPublish[0] as MockTest, isNew);
+    } else {
+      for (let i = 0; i < testsToPublish.length; i++) {
+        await saveMockTest(
+          testsToPublish[i] as MockTest,
+          true,
+          `Published (${i + 1}/${testsToPublish.length} Batches)`
+        );
+      }
+      showToast(
+        `Mock Test Published to ${testsToPublish.length} Batches!`,
+        `"${finalEditingTest.title}" with ${finalEditingTest.questions.length} questions has been published to all ${testsToPublish.length} selected batches.`,
+        'success'
+      );
+    }
   };
 
   const togglePublish = async (test: MockTest) => {
@@ -1747,6 +1995,13 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
       newCourseId = matchedCrs?.id || '';
       newCourseName = matchedCrs?.name || '';
       newBatchName = `${seriesObj?.name || 'Mock Series'} & ${matchedCrs?.batchName || 'Course'}`;
+    }
+
+    if (isNew && selectedSeriesIds.length <= 1) {
+      setSelectedSeriesIds([targetSeriesId]);
+    }
+    if (isNew && newCourseId && selectedCourseIds.length <= 1) {
+      setSelectedCourseIds([newCourseId]);
     }
 
     setEditingTest({
@@ -3874,6 +4129,9 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
                       const sObj = (db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).find(
                         (s) => s.id === editingTest.seriesId
                       ) || (db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL)[0];
+                      if (isNew && selectedSeriesIds.length === 0 && sObj) {
+                        setSelectedSeriesIds([sObj.id]);
+                      }
                       setEditingTest({
                         ...editingTest,
                         seriesId: sObj.id,
@@ -3909,6 +4167,9 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
                     onClick={() => {
                       setModalTargetScope('course_only');
                       const firstCourse = db.courses[0];
+                      if (isNew && selectedCourseIds.length === 0 && firstCourse) {
+                        setSelectedCourseIds([firstCourse.id]);
+                      }
                       setEditingTest({
                         ...editingTest,
                         courseId: firstCourse?.id || '',
@@ -3946,6 +4207,12 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
                         (s) => s.id === editingTest.seriesId
                       ) || (db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL)[0];
                       const firstCourse = db.courses[0];
+                      if (isNew && selectedSeriesIds.length === 0 && sObj) {
+                        setSelectedSeriesIds([sObj.id]);
+                      }
+                      if (isNew && selectedCourseIds.length === 0 && firstCourse) {
+                        setSelectedCourseIds([firstCourse.id]);
+                      }
                       setEditingTest({
                         ...editingTest,
                         seriesId: sObj.id,
@@ -4041,115 +4308,156 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
                 />
               </div>
 
-              {/* Scope Tailored Target Selectors */}
+              {/* Scope Tailored Target Selectors (Multi-Batch up to 5 when Creating New) */}
               {modalTargetScope === 'mock_series_only' && (
                 <div className="sm:col-span-2">
-                  <label className="font-bold text-slate-700 block mb-1 flex items-center justify-between">
-                    <span>Target Mock Test Series Package *</span>
-                    <span className="text-[10px] text-blue-700 font-bold bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
-                      Mock Test Section Only
+                  <label className="font-bold text-slate-700 block mb-1.5 flex items-center justify-between flex-wrap gap-1">
+                    <span>
+                      {isNew
+                        ? `Target Mock Test Series Packages * (Select up to ${MAX_MULTI_BATCHES} Batches)`
+                        : 'Target Mock Test Series Package *'}
+                    </span>
+                    <span className="text-[10px] text-blue-700 font-bold bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200">
+                      {isNew
+                        ? `Selected: ${selectedSeriesIds.length} / ${MAX_MULTI_BATCHES}`
+                        : 'Mock Test Section Only'}
                     </span>
                   </label>
-                  <select
-                    value={editingTest.seriesId || 'series-ttet-paper1'}
-                    onChange={(e) => {
-                      const nextSeriesId = e.target.value;
-                      const sObj = (db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).find(
-                        (s) => s.id === nextSeriesId
-                      );
-                      const grp = dynamicMockSubjectGroups.find((g) => g.seriesId === nextSeriesId);
-                      const matchedSubInNew =
-                        (db.mockSubjects || []).find(
-                          (sub) => sub.seriesId === nextSeriesId && sub.name.toLowerCase() === (editingTest.subject || '').toLowerCase()
-                        ) || (db.mockSubjects || []).find((sub) => sub.seriesId === nextSeriesId);
-                      const nextSubjectName = matchedSubInNew?.name || grp?.items[0]?.name || editingTest.subject;
-                      setEditingTest({
-                        ...editingTest,
-                        seriesId: nextSeriesId,
-                        subjectId: matchedSubInNew?.id || undefined,
-                        subject: nextSubjectName,
-                        languageMode: getSubjectLanguageMode(nextSubjectName || ''),
-                        courseId: '',
-                        courseName: sObj?.name || 'Dedicated Mock Test Series Package',
-                        batchName: `${sObj?.name || 'Mock Series'} (Enrolled Students Only)`,
-                      });
-                    }}
-                    className="w-full px-3 py-2.5 rounded-xl border border-blue-200 bg-white font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0056b3]"
-                  >
-                    {(db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} (₹{s.price}/-) — {s.classRange}
-                      </option>
-                    ))}
-                  </select>
+                  {isNew ? (
+                    <div className="max-h-48 overflow-y-auto rounded-xl border border-blue-200 bg-white divide-y divide-slate-100 p-1.5 space-y-1">
+                      {(db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).map((s) => {
+                        const checked = selectedSeriesIds.includes(s.id);
+                        const disabled = !checked && selectedSeriesIds.length >= MAX_MULTI_BATCHES;
+                        return (
+                          <label
+                            key={s.id}
+                            className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition-all ${
+                              checked
+                                ? 'bg-blue-50 border border-blue-200 text-[#0a0e2a]'
+                                : disabled
+                                ? 'opacity-50 cursor-not-allowed bg-slate-50'
+                                : 'hover:bg-slate-50 cursor-pointer'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={disabled}
+                              onChange={() => toggleSeriesSelection(s.id)}
+                              className="w-4 h-4 rounded accent-[#0056b3] shrink-0 cursor-pointer"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="font-bold text-slate-800 truncate">{s.name}</div>
+                              <div className="text-[10px] text-slate-500">
+                                ₹{s.price}/- • {s.classRange} {s.batchLabel ? `• ${s.batchLabel}` : ''}
+                              </div>
+                            </div>
+                            {checked && (
+                              <span className="text-[10px] font-extrabold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full shrink-0">
+                                Selected
+                              </span>
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <select
+                      value={editingTest.seriesId || 'series-ttet-paper1'}
+                      onChange={(e) => {
+                        const nextSeriesId = e.target.value;
+                        const sObj = (db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).find(
+                          (s) => s.id === nextSeriesId
+                        );
+                        const grp = dynamicMockSubjectGroups.find((g) => g.seriesId === nextSeriesId);
+                        const matchedSubInNew =
+                          (db.mockSubjects || []).find(
+                            (sub) => sub.seriesId === nextSeriesId && sub.name.toLowerCase() === (editingTest.subject || '').toLowerCase()
+                          ) || (db.mockSubjects || []).find((sub) => sub.seriesId === nextSeriesId);
+                        const nextSubjectName = matchedSubInNew?.name || grp?.items[0]?.name || editingTest.subject;
+                        setEditingTest({
+                          ...editingTest,
+                          seriesId: nextSeriesId,
+                          subjectId: matchedSubInNew?.id || undefined,
+                          subject: nextSubjectName,
+                          languageMode: getSubjectLanguageMode(nextSubjectName || ''),
+                          courseId: '',
+                          courseName: sObj?.name || 'Dedicated Mock Test Series Package',
+                          batchName: `${sObj?.name || 'Mock Series'} (Enrolled Students Only)`,
+                        });
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl border border-blue-200 bg-white font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0056b3]"
+                    >
+                      {(db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} (₹{s.price}/-) — {s.classRange}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <p className="text-[10px] text-slate-500 mt-1">
-                    Strict access control: only students enrolled in this series package (and enrolled course students with mock tests included) will be permitted to attempt this test.
+                    {isNew
+                      ? `Multi-Batch Publish: Select up to ${MAX_MULTI_BATCHES} mock series packages to publish this exact same question paper to all selected batches in one click (each batch gets its own separate leaderboard & attempts).`
+                      : 'Strict access control: only students enrolled in this series package (and enrolled course students with mock tests included) will be permitted to attempt this test.'}
                   </p>
                 </div>
               )}
 
               {modalTargetScope === 'course_only' && (
                 <div className="sm:col-span-2">
-                  <label className="font-bold text-slate-700 block mb-1 flex items-center justify-between">
-                    <span>Target Course &amp; Batch *</span>
-                    <span className="text-[10px] text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                      Course Batch Enrolled Only
+                  <label className="font-bold text-slate-700 block mb-1.5 flex items-center justify-between flex-wrap gap-1">
+                    <span>
+                      {isNew
+                        ? `Target Course & Batches * (Select up to ${MAX_MULTI_BATCHES} Batches)`
+                        : 'Target Course & Batch *'}
+                    </span>
+                    <span className="text-[10px] text-amber-700 font-bold bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
+                      {isNew
+                        ? `Selected: ${selectedCourseIds.length} / ${MAX_MULTI_BATCHES}`
+                        : 'Course Batch Enrolled Only'}
                     </span>
                   </label>
-                  <select
-                    required
-                    value={editingTest.courseId || ''}
-                    onChange={(e) => {
-                      const crs = db.courses.find((c) => c.id === e.target.value);
-                      setEditingTest({
-                        ...editingTest,
-                        courseId: e.target.value,
-                        courseName: crs?.name || '',
-                        batchName: crs?.batchName || '',
-                      });
-                    }}
-                    className="w-full px-3 py-2.5 rounded-xl border border-amber-300 bg-white font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                  >
-                    <option value="">-- Select Enrolled Course Batch --</option>
-                    {db.courses.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} — ({c.batchName} • {c.mode})
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[10px] text-slate-500 mt-1">
-                    Strict access control: only candidates enrolled in this specific course batch will have access to attempt.
-                  </p>
-                </div>
-              )}
-
-              {modalTargetScope === 'combined' && (
-                <>
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">
-                      Target Mock Test Series Package *
-                    </label>
+                  {isNew ? (
+                    <div className="max-h-48 overflow-y-auto rounded-xl border border-amber-300 bg-white divide-y divide-slate-100 p-1.5 space-y-1">
+                      {db.courses.map((c) => {
+                        const checked = selectedCourseIds.includes(c.id);
+                        const disabled = !checked && selectedCourseIds.length >= MAX_MULTI_BATCHES;
+                        return (
+                          <label
+                            key={c.id}
+                            className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition-all ${
+                              checked
+                                ? 'bg-amber-50 border border-amber-200 text-[#0a0e2a]'
+                                : disabled
+                                ? 'opacity-50 cursor-not-allowed bg-slate-50'
+                                : 'hover:bg-slate-50 cursor-pointer'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={disabled}
+                              onChange={() => toggleCourseSelection(c.id)}
+                              className="w-4 h-4 rounded accent-amber-600 shrink-0 cursor-pointer"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="font-bold text-slate-800 truncate">{c.name}</div>
+                              <div className="text-[10px] text-slate-500">
+                                {c.batchName} • {c.mode}
+                              </div>
+                            </div>
+                            {checked && (
+                              <span className="text-[10px] font-extrabold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full shrink-0">
+                                Selected
+                              </span>
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ) : (
                     <select
-                      value={editingTest.seriesId || 'series-ttet-paper1'}
-                      onChange={(e) => {
-                        setEditingTest({
-                          ...editingTest,
-                          seriesId: e.target.value,
-                        });
-                      }}
-                      className="w-full px-3 py-2 rounded-xl border border-blue-200 bg-white font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0056b3]"
-                    >
-                      {(db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} (₹{s.price})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Target Course &amp; Batch *</label>
-                    <select
+                      required
                       value={editingTest.courseId || ''}
                       onChange={(e) => {
                         const crs = db.courses.find((c) => c.id === e.target.value);
@@ -4160,15 +4468,142 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
                           batchName: crs?.batchName || '',
                         });
                       }}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold text-slate-800"
+                      className="w-full px-3 py-2.5 rounded-xl border border-amber-300 bg-white font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
                     >
-                      <option value="">-- Select Matching Course Batch --</option>
+                      <option value="">-- Select Enrolled Course Batch --</option>
                       {db.courses.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.name} ({c.batchName})
+                          {c.name} — ({c.batchName} • {c.mode})
                         </option>
                       ))}
                     </select>
+                  )}
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    {isNew
+                      ? `Multi-Batch Publish: Select up to ${MAX_MULTI_BATCHES} course batches to publish this exact same question paper for all selected batches in a single action.`
+                      : 'Strict access control: only candidates enrolled in this specific course batch will have access to attempt.'}
+                  </p>
+                </div>
+              )}
+
+              {modalTargetScope === 'combined' && (
+                <>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1 flex items-center justify-between gap-1">
+                      <span>{isNew ? `Target Mock Series (Max ${MAX_MULTI_BATCHES}) *` : 'Target Mock Test Series Package *'}</span>
+                      {isNew && (
+                        <span className="text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
+                          {selectedSeriesIds.length}/{MAX_MULTI_BATCHES}
+                        </span>
+                      )}
+                    </label>
+                    {isNew ? (
+                      <div className="max-h-44 overflow-y-auto rounded-xl border border-blue-200 bg-white p-1.5 space-y-1">
+                        {(db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).map((s) => {
+                          const checked = selectedSeriesIds.includes(s.id);
+                          const disabled = !checked && selectedSeriesIds.length >= MAX_MULTI_BATCHES;
+                          return (
+                            <label
+                              key={s.id}
+                              className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-[11px] ${
+                                checked
+                                  ? 'bg-blue-50 border border-blue-200 font-bold text-[#0a0e2a]'
+                                  : disabled
+                                  ? 'opacity-50 cursor-not-allowed'
+                                  : 'hover:bg-slate-50 cursor-pointer'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={disabled}
+                                onChange={() => toggleSeriesSelection(s.id)}
+                                className="w-3.5 h-3.5 rounded accent-[#0056b3] shrink-0"
+                              />
+                              <span className="truncate">{s.name} (₹{s.price})</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <select
+                        value={editingTest.seriesId || 'series-ttet-paper1'}
+                        onChange={(e) => {
+                          setEditingTest({
+                            ...editingTest,
+                            seriesId: e.target.value,
+                          });
+                        }}
+                        className="w-full px-3 py-2 rounded-xl border border-blue-200 bg-white font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0056b3]"
+                      >
+                        {(db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} (₹{s.price})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1 flex items-center justify-between gap-1">
+                      <span>{isNew ? `Target Course Batches (Max ${MAX_MULTI_BATCHES}) *` : 'Target Course & Batch *'}</span>
+                      {isNew && (
+                        <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
+                          {selectedCourseIds.length}/{MAX_MULTI_BATCHES}
+                        </span>
+                      )}
+                    </label>
+                    {isNew ? (
+                      <div className="max-h-44 overflow-y-auto rounded-xl border border-purple-200 bg-white p-1.5 space-y-1">
+                        {db.courses.map((c) => {
+                          const checked = selectedCourseIds.includes(c.id);
+                          const disabled = !checked && selectedCourseIds.length >= MAX_MULTI_BATCHES;
+                          return (
+                            <label
+                              key={c.id}
+                              className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-[11px] ${
+                                checked
+                                  ? 'bg-purple-50 border border-purple-200 font-bold text-[#0a0e2a]'
+                                  : disabled
+                                  ? 'opacity-50 cursor-not-allowed'
+                                  : 'hover:bg-slate-50 cursor-pointer'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={disabled}
+                                onChange={() => toggleCourseSelection(c.id)}
+                                className="w-3.5 h-3.5 rounded accent-purple-600 shrink-0"
+                              />
+                              <span className="truncate">{c.name} ({c.batchName})</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <select
+                        value={editingTest.courseId || ''}
+                        onChange={(e) => {
+                          const crs = db.courses.find((c) => c.id === e.target.value);
+                          setEditingTest({
+                            ...editingTest,
+                            courseId: e.target.value,
+                            courseName: crs?.name || '',
+                            batchName: crs?.batchName || '',
+                          });
+                        }}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold text-slate-800"
+                      >
+                        <option value="">-- Select Matching Course Batch --</option>
+                        {db.courses.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.batchName})
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                 </>
               )}
@@ -4186,9 +4621,18 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
                       <>
                         Only candidates who enrolled in{' '}
                         <strong>
-                          {(db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).find(
-                            (s) => s.id === editingTest.seriesId
-                          )?.name || 'the selected mock series package'}
+                          {isNew && selectedSeriesIds.length > 0
+                            ? selectedSeriesIds
+                                .map(
+                                  (sid) =>
+                                    (db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).find(
+                                      (s) => s.id === sid
+                                    )?.name || sid
+                                )
+                                .join(', ')
+                            : (db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).find(
+                                (s) => s.id === editingTest.seriesId
+                              )?.name || 'the selected mock series package'}
                         </strong>{' '}
                         (or students whose enrolled course includes mock tests) will be permitted to attempt this test. Unenrolled students are completely blocked.
                       </>
@@ -4197,26 +4641,43 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
                       <>
                         Only students enrolled in{' '}
                         <strong>
-                          {db.courses.find((c) => c.id === editingTest.courseId)?.name ||
-                            editingTest.courseName ||
-                            'the selected course batch'}
+                          {isNew && selectedCourseIds.length > 0
+                            ? selectedCourseIds
+                                .map((cid) => db.courses.find((c) => c.id === cid)?.name || cid)
+                                .join(', ')
+                            : db.courses.find((c) => c.id === editingTest.courseId)?.name ||
+                              editingTest.courseName ||
+                              'the selected course batch'}
                         </strong>{' '}
                         will have access to attempt. Unenrolled students and candidates in other courses cannot attempt.
                       </>
                     )}
                     {modalTargetScope === 'combined' && (
                       <>
-                        Candidates enrolled in either the{' '}
+                        Candidates enrolled in either{' '}
                         <strong>
-                          {(db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).find(
-                            (s) => s.id === editingTest.seriesId
-                          )?.name || 'Mock Series Package'}
+                          {isNew && selectedSeriesIds.length > 0
+                            ? selectedSeriesIds
+                                .map(
+                                  (sid) =>
+                                    (db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).find(
+                                      (s) => s.id === sid
+                                    )?.name || sid
+                                )
+                                .join(', ')
+                            : (db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).find(
+                                (s) => s.id === editingTest.seriesId
+                              )?.name || 'Mock Series Package'}
                         </strong>{' '}
-                        OR the{' '}
+                        OR{' '}
                         <strong>
-                          {db.courses.find((c) => c.id === editingTest.courseId)?.name ||
-                            editingTest.courseName ||
-                            'Course Batch'}
+                          {isNew && selectedCourseIds.length > 0
+                            ? selectedCourseIds
+                                .map((cid) => db.courses.find((c) => c.id === cid)?.name || cid)
+                                .join(', ')
+                            : db.courses.find((c) => c.id === editingTest.courseId)?.name ||
+                              editingTest.courseName ||
+                              'Course Batch'}
                         </strong>{' '}
                         will have access to attempt. Unenrolled students are strictly blocked.
                       </>

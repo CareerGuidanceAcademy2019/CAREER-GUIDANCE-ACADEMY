@@ -230,6 +230,7 @@ export interface MockTest {
   retentionDays?: number;
   archiveDownloadedAt?: string | null;
   purgeRequiresArchive?: boolean;
+  createdAt?: string;
 }
 
 export interface TestAttempt {

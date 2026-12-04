@@ -155,7 +155,7 @@ Admissions are subject to institutional terms and conditions.
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3.5">
                 <img
-                  src="/cga-logo.webp"
+                  src="/cga-logo.webp?v=2"
                   alt="C.G.A Logo"
                   width={64}
                   height={64}

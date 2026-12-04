@@ -7,6 +7,7 @@ import { CookieConsentBanner } from '@/components/layout/CookieConsentBanner';
 import { GlobalNavigationLoader } from '@/components/layout/GlobalNavigationLoader';
 import { SessionHeartbeat } from '@/components/auth/SessionHeartbeat';
 import { UrgentAnnouncementModal } from '@/components/layout/UrgentAnnouncementModal';
+import { ServiceWorkerRegistrar } from '@/components/layout/ServiceWorkerRegistrar';
 
 const jakartaSans = Plus_Jakarta_Sans({
   variable: '--font-geist-sans',
@@ -63,6 +64,7 @@ export default function RootLayout({
           <UrgentAnnouncementModal />
           <SessionHeartbeat />
           <GlobalNavigationLoader />
+          <ServiceWorkerRegistrar />
           <ToastContainer />
           <CookieConsentBanner />
         </CgaProvider>

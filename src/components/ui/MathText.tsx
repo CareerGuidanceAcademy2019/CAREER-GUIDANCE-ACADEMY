@@ -170,44 +170,66 @@ function preprocessMathExpressions(input: string): string {
 
 /**
  * Converts KaTeX formulas ($...$ and $$...$$), formats superscripts/subscripts, and preserves line breaks.
+ * Escapes all raw HTML outside of safe KaTeX/table tokens to prevent stored XSS.
  */
 function renderMathAndFormatting(rawText: string): string {
   if (!rawText) return '';
 
-  // 1. Preprocess Word Unicode math and algebraic fractions, then process Markdown tables
-  let content = parseMarkdownTables(preprocessMathExpressions(rawText));
+  const safeTokens: string[] = [];
+  const pushToken = (html: string) => {
+    const token = `@@CGASAFETOKEN${safeTokens.length}@@`;
+    safeTokens.push(html);
+    return token;
+  };
+
+  // 1. Preprocess Word Unicode math and algebraic fractions, then isolate Markdown tables
+  let content = preprocessMathExpressions(rawText);
+  content = parseMarkdownTables(content).replace(
+    /<div class="my-3 overflow-x-auto[\s\S]*?<\/table><\/div>/g,
+    (tableHtml) => pushToken(tableHtml)
+  );
 
   // 2. Process block math: $$ formula $$
   content = content.replace(/\$\$([\s\S]+?)\$\$/g, (_, math) => {
     try {
-      return `<div class="my-2.5 overflow-x-auto text-center">${katex.renderToString(math.trim(), {
-        displayMode: true,
-        throwOnError: false,
-      })}</div>`;
+      return pushToken(
+        `<div class="my-2.5 overflow-x-auto text-center">${katex.renderToString(math.trim(), {
+          displayMode: true,
+          throwOnError: false,
+        })}</div>`
+      );
     } catch {
-      return `<code>$$${escapeHtml(math)}$$</code>`;
+      return pushToken(`<code>$$${escapeHtml(math)}$$</code>`);
     }
   });
 
   // 3. Process inline math: $ formula $ (ensuring not matched against currency like $100 or double $$)
   content = content.replace(/(?<!\$)\$(?!\$)(.+?)(?<!\$)\$(?!\$)/g, (_, math) => {
     try {
-      return katex.renderToString(math.trim(), {
-        displayMode: false,
-        throwOnError: false,
-      });
+      return pushToken(
+        katex.renderToString(math.trim(), {
+          displayMode: false,
+          throwOnError: false,
+        })
+      );
     } catch {
-      return `<code>$${escapeHtml(math)}$</code>`;
+      return pushToken(`<code>$${escapeHtml(math)}$</code>`);
     }
   });
 
-  // 4. Superscripts: e.g. x^2 or cm^3 (outside tags)
+  // 4. Escape ALL remaining raw text so arbitrary HTML tags or event handlers cannot execute
+  content = escapeHtml(content);
+
+  // 5. Superscripts: e.g. x^2 or cm^3
   content = content.replace(/\^([0-9a-zA-Z+-]+)/g, '<sup>$1</sup>');
-  // 5. Subscripts: e.g. H_2O or x_1 (outside tags)
+  // 6. Subscripts: e.g. H_2O or x_1
   content = content.replace(/_([0-9a-zA-Z+-]+)/g, '<sub>$1</sub>');
 
-  // 6. Preserve exact line breaks (\n -> <br />) so multi-line questions never collapse into a single line
+  // 7. Preserve exact line breaks (\n -> <br />)
   content = content.replace(/\n/g, '<br />');
+
+  // 8. Restore safe KaTeX / table HTML tokens
+  content = content.replace(/@@CGASAFETOKEN(\d+)@@/g, (_, idx) => safeTokens[Number(idx)] ?? '');
 
   return content;
 }

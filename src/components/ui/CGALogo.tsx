@@ -31,7 +31,7 @@ export function CGALogo({
         className={`${dimensions} relative rounded-full overflow-hidden bg-white shadow-xs ring-1 ring-slate-200/80 group-hover:ring-[#0056b3]/50 transition-all shrink-0 flex items-center justify-center`}
       >
         <img
-          src="/cga-logo.webp"
+          src="/cga-logo.webp?v=2"
           alt="Career Guidance Academy (C.G.A) Udaipur Official Logo"
           width={96}
           height={96}

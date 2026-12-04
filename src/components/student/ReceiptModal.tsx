@@ -57,7 +57,7 @@ This is a computer-generated receipt from C.G.A Digital Portal.
         <div className="cga-gradient-hero text-white p-6 flex items-center justify-between">
           <div className="flex items-center gap-3.5">
             <img
-              src="/cga-logo.webp"
+              src="/cga-logo.webp?v=2"
               alt="C.G.A Logo"
               width={56}
               height={56}

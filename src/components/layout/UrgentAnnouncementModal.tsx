@@ -129,7 +129,7 @@ export function UrgentAnnouncementModal() {
         <div className="px-5 sm:px-6 py-4 bg-slate-50 border-b border-slate-200/90 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src="/cga-logo.webp"
+              src="/cga-logo.webp?v=2"
               alt="C.G.A Logo"
               width={40}
               height={40}

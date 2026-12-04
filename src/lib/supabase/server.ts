@@ -41,6 +41,45 @@ export function createAdminSupabase() {
   });
 }
 
+/** 60-second in-memory cache of user profile role/status to cut redundant Supabase queries on burst API requests */
+const profileStatusCache = new Map<string, { role: string; status: string; expiresAt: number }>();
+const PROFILE_CACHE_TTL_MS = 60_000;
+const MAX_PROFILE_CACHE_SIZE = 1000;
+
+async function getCachedProfileStatus(
+  userId: string
+): Promise<{ role: string; status: string } | null> {
+  const now = Date.now();
+  const cached = profileStatusCache.get(userId);
+  if (cached && now < cached.expiresAt) {
+    return { role: cached.role, status: cached.status };
+  }
+  const admin = createAdminSupabase();
+  const { data: profile } = await admin
+    .from('profiles')
+    .select('role,status')
+    .eq('id', userId)
+    .maybeSingle();
+  if (!profile) return null;
+
+  const entry = {
+    role: profile.role || 'student',
+    status: profile.status || 'Active',
+    expiresAt: now + PROFILE_CACHE_TTL_MS,
+  };
+  if (profileStatusCache.size >= MAX_PROFILE_CACHE_SIZE) {
+    for (const [k, v] of profileStatusCache.entries()) {
+      if (now >= v.expiresAt) profileStatusCache.delete(k);
+    }
+    if (profileStatusCache.size >= MAX_PROFILE_CACHE_SIZE) {
+      const firstKey = profileStatusCache.keys().next().value;
+      if (firstKey) profileStatusCache.delete(firstKey);
+    }
+  }
+  profileStatusCache.set(userId, entry);
+  return { role: entry.role, status: entry.status };
+}
+
 /** Verifies that caller has an active session and returns user id, role, user, and supabase client */
 export async function requireActiveSession(req?: Request): Promise<{
   userId: string;
@@ -75,12 +114,7 @@ export async function requireActiveSession(req?: Request): Promise<{
 
   let role = 'student';
   try {
-    const admin = createAdminSupabase();
-    const { data: profile } = await admin
-      .from('profiles')
-      .select('role,status')
-      .eq('id', user.id)
-      .maybeSingle();
+    const profile = await getCachedProfileStatus(user.id);
 
     if (profile) {
       if (profile.status && profile.status !== 'Active') return null;
@@ -115,11 +149,7 @@ export async function requireAdmin(req?: Request): Promise<string | null> {
           const adminSupabase = createAdminSupabase();
           const { data: userData, error: userErr } = await adminSupabase.auth.getUser(token);
           if (!userErr && userData?.user) {
-            const { data: profile } = await adminSupabase
-              .from('profiles')
-              .select('role,status')
-              .eq('id', userData.user.id)
-              .maybeSingle();
+            const profile = await getCachedProfileStatus(userData.user.id);
             if (
               profile &&
               (profile.role === 'admin' || profile.role === 'ADMIN') &&

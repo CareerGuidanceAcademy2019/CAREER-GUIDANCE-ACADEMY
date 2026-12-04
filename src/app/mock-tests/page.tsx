@@ -24,13 +24,15 @@ import { CourseCardSkeleton } from '@/components/ui/PageSkeleton';
 import { useCga } from '@/context/CgaContext';
 import { PayManualModal, type PayManualTarget } from '@/components/payment/PayManualModal';
 import { PAYMENT_SETTINGS } from '@/config/paymentSettings';
+import { sortMockSeriesNewestFirst } from '@/lib/mockTestSort';
 
 export default function MockTestsLandingPage() {
   const router = useRouter();
   const { session, currentStudent, db, isDbLoading, showToast } = useCga();
   const [payTarget, setPayTarget] = useState<PayManualTarget | null>(null);
 
-  const primarySeries = db.mockSeries?.[0];
+  const primarySeries =
+    (db.mockSeries || []).find((s) => s.id === 'series-ttet-paper1') || db.mockSeries?.[0];
   const targetSeriesId = primarySeries?.id || 'series-ttet-paper1';
 
   // Check if student already enrolled in series
@@ -97,14 +99,13 @@ export default function MockTestsLandingPage() {
     'series-current-affairs',
   ]);
   const allOpenSeries = (db.mockSeries || []).filter((s) => s.status !== 'Archived');
-  const publicShowcaseSeries = [
-    ...FLAGSHIP_IDS.map((id) => allOpenSeries.find((s) => s.id === id)).filter(
-      (s): s is NonNullable<typeof s> => Boolean(s)
-    ),
-    ...allOpenSeries.filter(
-      (s) => s.status === 'Open' && !FLAGSHIP_IDS.includes(s.id) && !LEGACY_NON_FLAGSHIP_IDS.has(s.id)
-    ),
-  ];
+  const publicShowcaseSeries = sortMockSeriesNewestFirst(
+    allOpenSeries.filter(
+      (s) =>
+        FLAGSHIP_IDS.includes(s.id) ||
+        (s.status === 'Open' && !LEGACY_NON_FLAGSHIP_IDS.has(s.id))
+    )
+  );
 
   const isEnrolledInPublicSeries = (seriesId: string) =>
     Boolean(

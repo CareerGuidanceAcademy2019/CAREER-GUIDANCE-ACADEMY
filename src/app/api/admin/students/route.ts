@@ -56,14 +56,9 @@ export async function POST(request: Request) {
       permanent_address: data.permanentAddress || data.address,
       qualification: data.qualification,
       target_exam: data.targetExam,
-      login_password: tempPassword,
     },
   });
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-
-  if (newUser?.user?.id) {
-    await admin.from('profiles').update({ login_password: tempPassword }).eq('id', newUser.user.id);
-  }
 
   return NextResponse.json({ tempPassword, password: tempPassword });
 }

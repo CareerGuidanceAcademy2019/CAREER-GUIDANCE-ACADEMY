@@ -30,6 +30,8 @@ import { PayManualModal, type PayManualTarget } from '@/components/payment/PayMa
 import { MathText } from '@/components/ui/MathText';
 import { MockQuestionImage } from '@/components/mock-tests/MockQuestionImage';
 import { AppearTestButton } from '@/components/mock-tests/AppearTestButton';
+import { sortMockSeriesNewestFirst, sortMockTestsNewestFirst } from '@/lib/mockTestSort';
+import { deviceCacheGet, deviceCacheSet } from '@/lib/deviceCache';
 import {
   CustomCheckSvg,
   CustomCrossSvg,
@@ -61,18 +63,34 @@ export default function StudentMockTestsPage() {
 
   // Series, Subject, and Subsections Navigation
   const [selectedSeriesId, setSelectedSeriesId] = useState<string>(
-    () => searchParams.get('seriesId') || searchParams.get('buySeries') || searchParams.get('pkg') || 'series-ttet-paper1'
+    () => searchParams.get('seriesId') || searchParams.get('buySeries') || searchParams.get('pkg') || ''
   );
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('all');
   const autoOpenedSeriesBuyRef = useRef<string | null>(null);
+  const hasUserPickedSeriesRef = useRef<boolean>(
+    Boolean(searchParams.get('seriesId') || searchParams.get('buySeries') || searchParams.get('pkg'))
+  );
 
   useEffect(() => {
     const paramSeries = searchParams.get('seriesId') || searchParams.get('buySeries') || searchParams.get('pkg');
     if (paramSeries) {
+      hasUserPickedSeriesRef.current = true;
       setSelectedSeriesId(paramSeries);
       setSelectedSubjectId('all');
     }
   }, [searchParams]);
+
+  // Default to the newest launched active series when no explicit series was chosen
+  useEffect(() => {
+    if (hasUserPickedSeriesRef.current) return;
+    const pool = (
+      db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL
+    ).filter((s) => s.status !== 'Archived');
+    const sorted = sortMockSeriesNewestFirst(pool);
+    if (sorted.length > 0 && sorted[0].id !== selectedSeriesId) {
+      setSelectedSeriesId(sorted[0].id);
+    }
+  }, [db.mockSeries, selectedSeriesId]);
   const [activeSubsection, setActiveSubsection] = useState<'tests' | 'papers'>('tests');
   const [seriesPapers, setSeriesPapers] = useState<any[]>([]);
   const [loadingPapers, setLoadingPapers] = useState(false);
@@ -256,6 +274,7 @@ export default function StudentMockTestsPage() {
   };
 
   useEffect(() => {
+    if (!selectedSeriesId) return;
     const fetchSeriesPapers = async () => {
       setLoadingPapers(true);
       try {
@@ -410,7 +429,7 @@ export default function StudentMockTestsPage() {
 
     const timer = setTimeout(() => {
       void syncToServer();
-    }, 3500);
+    }, 45000);
 
     const handleVisibilityOrUnload = () => {
       if (document.visibilityState === 'hidden') {
@@ -427,18 +446,31 @@ export default function StudentMockTestsPage() {
     };
   }, [activeTest?.id, selectedAnswers]);
 
-  // Fetch authoritative unmasked solutions whenever completedAttempt is shown
+  // Fetch authoritative unmasked solutions whenever completedAttempt is shown (with 30-day IndexedDB cache)
   useEffect(() => {
     if (!completedAttempt?.testId) return;
     let active = true;
+    const solCacheKey = `solutions_${currentStudent?.id || 'anon'}_${completedAttempt.testId}`;
+    const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
     (async () => {
       try {
+        const cached = await deviceCacheGet<any[]>(solCacheKey, THIRTY_DAYS_MS);
+        if (active && Array.isArray(cached) && cached.length > 0) {
+          setUnlockedSolutions((prev) => ({
+            ...prev,
+            [completedAttempt.testId]: cached,
+          }));
+          return;
+        }
+
         const res = await fetch(`/api/mock-tests/solutions?testId=${encodeURIComponent(completedAttempt.testId)}`, {
           cache: 'no-store',
         });
         if (!res.ok || !active) return;
         const data = await res.json();
         if (active && Array.isArray(data.questions) && data.questions.length > 0) {
+          void deviceCacheSet(solCacheKey, data.questions);
           setUnlockedSolutions((prev) => ({
             ...prev,
             [completedAttempt.testId]: data.questions,
@@ -449,7 +481,7 @@ export default function StudentMockTestsPage() {
     return () => {
       active = false;
     };
-  }, [completedAttempt?.testId]);
+  }, [completedAttempt?.testId, currentStudent?.id]);
 
   // Countdown timer effect when a test is active
   useEffect(() => {
@@ -477,9 +509,7 @@ export default function StudentMockTestsPage() {
     let isMounted = true;
     const checkLiveStatus = async () => {
       try {
-        const res = await fetch(`/api/mock-tests/status?id=${encodeURIComponent(activeTest.id)}`, {
-          cache: 'no-store',
-        });
+        const res = await fetch(`/api/mock-tests/status?id=${encodeURIComponent(activeTest.id)}`);
         if (!isMounted || !res.ok) return;
         const data = await res.json().catch(() => null);
         if (!data || data.transientError) return;
@@ -503,8 +533,8 @@ export default function StudentMockTestsPage() {
       }
     };
 
-    // Heartbeat every 30 seconds (reduces rush-hour polling traffic by 6x)
-    const interval = setInterval(checkLiveStatus, 30000);
+    // Heartbeat every 60 seconds (reduces rush-hour polling traffic, backed by 30s Edge CDN cache)
+    const interval = setInterval(checkLiveStatus, 60000);
     return () => {
       isMounted = false;
       clearInterval(interval);
@@ -1489,9 +1519,11 @@ export default function StudentMockTestsPage() {
     return true;
   });
 
-  const activeSeriesList = (
-    db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL
-  ).filter((s) => s.status !== 'Archived');
+  const activeSeriesList = sortMockSeriesNewestFirst(
+    (db.mockSeries && db.mockSeries.length > 0 ? db.mockSeries : MOCK_SERIES_INITIAL).filter(
+      (s) => s.status !== 'Archived'
+    )
+  );
   const activeSubjectsPool =
     db.mockSubjects && db.mockSubjects.length > 0 ? db.mockSubjects : MOCK_SUBJECTS_INITIAL;
 
@@ -1507,18 +1539,14 @@ export default function StudentMockTestsPage() {
     'series-current-affairs',
   ]);
 
-  // Top showcase cards: 3 flagship TET series + EVERY newly published Open Mock Test Series
-  const showcaseSeriesList = [
-    ...FLAGSHIP_SERIES_IDS.map((id) => activeSeriesList.find((s) => s.id === id)).filter(
-      (s): s is NonNullable<typeof s> => Boolean(s)
-    ),
-    ...activeSeriesList.filter(
+  // Top showcase cards: strictly newest launched Mock Test Series first, followed by older series
+  const showcaseSeriesList = sortMockSeriesNewestFirst(
+    activeSeriesList.filter(
       (s) =>
-        s.status === 'Open' &&
-        !FLAGSHIP_SERIES_IDS.includes(s.id) &&
-        !LEGACY_NON_FLAGSHIP_SEED_IDS.has(s.id)
-    ),
-  ];
+        FLAGSHIP_SERIES_IDS.includes(s.id) ||
+        (s.status === 'Open' && !LEGACY_NON_FLAGSHIP_SEED_IDS.has(s.id))
+    )
+  );
 
   const CARD_GRADIENTS = [
     'from-blue-900 via-[#0056b3] to-indigo-900',
@@ -1640,6 +1668,7 @@ export default function StudentMockTestsPage() {
                     <button
                       type="button"
                       onClick={() => {
+                        hasUserPickedSeriesRef.current = true;
                         setSelectedSeriesId(series.id);
                         setSelectedSubjectId('all');
                       }}
@@ -1708,6 +1737,7 @@ export default function StudentMockTestsPage() {
                   key={s.id}
                   type="button"
                   onClick={() => {
+                    hasUserPickedSeriesRef.current = true;
                     setSelectedSeriesId(s.id);
                     setSelectedSubjectId('all');
                   }}
@@ -1946,25 +1976,27 @@ export default function StudentMockTestsPage() {
                   allAvailableTests.push(st);
                 }
 
-                const filtered = allAvailableTests.filter((t) => {
-                  if (t.seriesId !== selectedSeriesId) return false;
-                  if (selectedSubjectId === 'full-length') {
-                    return t.testType === 'full' || !t.subjectId || String(t.title).toLowerCase().includes('full');
-                  }
-                  if (selectedSubjectId !== 'all') {
-                    const matchedSubj = activeSubjectsPool.find((s) => s.id === selectedSubjectId);
-                    const subjName = (matchedSubj?.name || '').toLowerCase();
-                    const tSubj = (t.subject || '').toLowerCase();
-                    const tTitle = (t.title || '').toLowerCase();
-                    return (
-                      t.subjectId === selectedSubjectId ||
-                      (subjName && tSubj.includes(subjName)) ||
-                      (subjName && tTitle.includes(subjName)) ||
-                      (t.subject && t.subject.toLowerCase().includes(selectedSubjectId.toLowerCase()))
-                    );
-                  }
-                  return true;
-                });
+                const filtered = sortMockTestsNewestFirst(
+                  allAvailableTests.filter((t) => {
+                    if (t.seriesId !== selectedSeriesId) return false;
+                    if (selectedSubjectId === 'full-length') {
+                      return t.testType === 'full' || !t.subjectId || String(t.title).toLowerCase().includes('full');
+                    }
+                    if (selectedSubjectId !== 'all') {
+                      const matchedSubj = activeSubjectsPool.find((s) => s.id === selectedSubjectId);
+                      const subjName = (matchedSubj?.name || '').toLowerCase();
+                      const tSubj = (t.subject || '').toLowerCase();
+                      const tTitle = (t.title || '').toLowerCase();
+                      return (
+                        t.subjectId === selectedSubjectId ||
+                        (subjName && tSubj.includes(subjName)) ||
+                        (subjName && tTitle.includes(subjName)) ||
+                        (t.subject && t.subject.toLowerCase().includes(selectedSubjectId.toLowerCase()))
+                      );
+                    }
+                    return true;
+                  })
+                );
 
                 if (filtered.length === 0) {
                   return (

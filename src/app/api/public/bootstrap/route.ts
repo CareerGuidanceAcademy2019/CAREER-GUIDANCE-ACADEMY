@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createAdminSupabase } from '@/lib/supabase/server';
+import { createAdminSupabase, requireAdmin } from '@/lib/supabase/server';
 
 /**
  * Lightweight, Edge-Cached Public Bootstrap API (/api/public/bootstrap)
@@ -14,7 +14,7 @@ import { createAdminSupabase } from '@/lib/supabase/server';
  */
 
 export const MOCK_TEST_METADATA_COLUMNS =
-  'id,title,course_id,series_id,subject_id,subject,batch_name,duration_minutes,total_marks,marks_per_question,negative_marking,status,content_status,test_type,test_no,scheduled_date,window_start,window_end,window_hours,shuffle,show_solutions,question_count,attempts_allowed,purge_after,retention_days,archive_downloaded_at,purge_requires_archive';
+  'id,title,course_id,series_id,subject_id,subject,batch_name,duration_minutes,total_marks,marks_per_question,negative_marking,status,content_status,test_type,test_no,scheduled_date,window_start,window_end,window_hours,shuffle,show_solutions,question_count,attempts_allowed,purge_after,retention_days,archive_downloaded_at,purge_requires_archive,created_at';
 
 export const STUDY_MATERIAL_PUBLIC_COLUMNS =
   'id,title,course_id,series_id,type,ca_category,access_scope,subject,author,pages,file_size,uploaded_date,description,price';
@@ -23,6 +23,7 @@ export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     const bust = url.searchParams.get('bust');
+    const isAdminBust = bust ? Boolean(await requireAdmin(request)) : false;
     const sb = createAdminSupabase();
 
     const safeList = async (query: PromiseLike<{ data: any[] | null; error: unknown }>) => {
@@ -51,10 +52,17 @@ export async function GET(request: Request) {
       safeList(sb.from('faculty').select('*').order('name')),
       safeList(sb.from('courses').select('*').order('name')),
       safeList(sb.from('achievements').select('*')),
-      safeList(sb.from('mock_series').select('*').order('price')),
+      safeList(sb.from('mock_series').select('*').order('created_at', { ascending: false })),
       safeList(sb.from('mock_subjects').select('*').order('sort_order')),
       safeList(sb.from('announcements').select('*').order('date', { ascending: false })),
-      safeList(sb.from('mock_tests').select(MOCK_TEST_METADATA_COLUMNS)),
+      safeList(
+        sb
+          .from('mock_tests')
+          .select(MOCK_TEST_METADATA_COLUMNS)
+          .in('status', ['Published', 'published', 'launched', 'ready'])
+          .order('scheduled_date', { ascending: false })
+          .order('created_at', { ascending: false })
+      ),
       safeList(sb.from('study_materials').select(STUDY_MATERIAL_PUBLIC_COLUMNS).order('uploaded_date', { ascending: false })),
     ]);
 
@@ -90,11 +98,11 @@ export async function GET(request: Request) {
       online_class_link: null,
     }));
 
-    // Cache public catalog at Vercel Edge CDN for 60s (with 5-min SWR) to save Serverless Active CPU,
-    // while allowing instant bypass via ?bust= when an Admin updates or force-refreshes.
-    const cacheHeader = bust
+    // Cache public catalog at Vercel Edge CDN for 5 minutes (with 1-hour SWR) to save Supabase egress,
+    // while allowing instant bypass via ?bust= only for authenticated admins.
+    const cacheHeader = isAdminBust
       ? 'private, no-cache, no-store, must-revalidate'
-      : 'public, s-maxage=60, stale-while-revalidate=300';
+      : 'public, s-maxage=300, stale-while-revalidate=3600';
 
     return NextResponse.json(
       {

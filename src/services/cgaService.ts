@@ -27,6 +27,12 @@ import {
 import { getSupabase } from '@/lib/supabase/client';
 import { parseIdentifier, getFacultyAvatarUrl, normalizePhone, isEmail } from '@/lib/names';
 import { PAYMENT_SETTINGS } from '@/config/paymentSettings';
+import {
+  deviceCacheGet,
+  deviceCacheSet,
+  deviceCacheRemove,
+  deviceCacheClearByPrefix,
+} from '@/lib/deviceCache';
 
 export type PortalRole = 'STUDENT' | 'FACULTY' | 'ADMIN';
 
@@ -371,6 +377,7 @@ const toTest = (r: Row, courseName: string, isStudent = false, hasSubmitted = fa
     purgeAfter: r.purge_after ?? undefined,
     retentionDays: r.retention_days ?? 7,
     archiveDownloadedAt: r.archive_downloaded_at ?? undefined,
+    createdAt: r.created_at ?? undefined,
     questions,
     questionGroups: Array.from(groupMap.values()),
   };
@@ -428,6 +435,7 @@ const toMockSeries = (r: Row): MockSeries => ({
   highlights: r.highlights ?? [],
   status: r.status,
   startsOn: r.starts_on,
+  createdAt: r.created_at ?? undefined,
 });
 
 const toMockSubject = (r: Row): MockSubject => ({
@@ -451,11 +459,13 @@ const toSeriesMockTest = (r: Row): SeriesMockTest => ({
   durationMinutes: r.duration_minutes ?? 30,
   status: r.status,
   attemptsAllowed: Number(r.attempts_allowed ?? 1),
+  scheduledDate: r.scheduled_date ?? undefined,
   windowStart: r.window_start ?? null,
   windowEnd: r.window_end ?? null,
   windowHours: r.window_hours ? Number(r.window_hours) : null,
   showSolutions: r.show_solutions ?? 'after_window',
   shuffle: !!r.shuffle,
+  createdAt: r.created_at ?? undefined,
   driveLink: r.drive_link ?? undefined,
   contentStatus: r.content_status ?? 'draft',
   purgeAfter: r.purge_after ?? null,
@@ -484,11 +494,13 @@ const toSeriesAttempt = (r: Row, studentName: string, studentCode: string, stude
   rank: r.rank ?? null,
 });
 
-// 2-Minute Short-TTL Cache so public/student navigation doesn't re-invoke serverless functions every 15s,
+// High-capacity On-Device Cache TTLs (15 min for user data, 30 min for public catalog)
+// so returning/navigating users load from IndexedDB with 0 Supabase egress,
 // while Admin edits and student mutations still call invalidateDbCache() + refresh(true) immediately.
-const CACHE_TTL_MS = 120 * 1000;
+const CACHE_TTL_MS = 15 * 60 * 1000;
 const PUBLIC_BOOTSTRAP_CACHE_KEY = 'cga_public_bootstrap_v5';
-const PUBLIC_BOOTSTRAP_TTL_MS = 120 * 1000;
+const PUBLIC_BOOTSTRAP_IDB_KEY = 'public_bootstrap_v5';
+const PUBLIC_BOOTSTRAP_TTL_MS = 30 * 60 * 1000;
 let dbCache: { data: CgaDatabase; timestamp: number; sessionKey: string } | null = null;
 let pendingLoadPromise: Promise<CgaDatabase> | null = null;
 
@@ -505,6 +517,8 @@ export function invalidateDbCache(): void {
       localStorage.removeItem('cga_db_cache_v2');
       localStorage.removeItem(PUBLIC_BOOTSTRAP_CACHE_KEY);
     } catch {}
+    void deviceCacheClearByPrefix('db_');
+    void deviceCacheRemove(PUBLIC_BOOTSTRAP_IDB_KEY);
   }
 }
 
@@ -1152,7 +1166,11 @@ export const cgaService = {
     const { data: u } = await sb.auth.getUser();
     if (!u.user) return { profile: null, faculty: null };
     const [{ data: profile }, { data: faculty }] = await Promise.all([
-      sb.from('profiles').select('*').eq('id', u.user.id).maybeSingle(),
+      sb
+        .from('profiles')
+        .select('id,role,name,email,phone,photo,student_code,guardian_name,address,permanent_address,qualification,target_exam,joined_date,last_login_at,status,created_at')
+        .eq('id', u.user.id)
+        .maybeSingle(),
       sb.from('faculty').select('*').eq('profile_id', u.user.id).maybeSingle(),
     ]);
     return { profile: profile as Row | null, faculty: faculty as Row | null };
@@ -1255,9 +1273,26 @@ export const cgaService = {
   async logout(): Promise<void> {
     invalidateDbCache();
     if (typeof window !== 'undefined') {
+      void deviceCacheClearByPrefix('db_');
+      void deviceCacheClearByPrefix('solutions_');
       try {
         sessionStorage.removeItem('cga_auth_session');
+        sessionStorage.removeItem('cga_db_cache');
       } catch {}
+      const keysToClear = [
+        'cga_db_cache_v2',
+        'cga_custom_payments',
+        'cga_payment_requests',
+        'cga_series_enrollments',
+        'cga_material_access',
+        'cga_custom_tests',
+        'cga_test_attempts',
+      ];
+      for (const k of keysToClear) {
+        try {
+          localStorage.removeItem(k);
+        } catch {}
+      }
     }
     await this.client().auth.signOut();
   },
@@ -1473,8 +1508,19 @@ export const cgaService = {
       return dbCache.data;
     }
 
-    // 2. High-Speed SessionStorage / LocalStorage Cache: Instant across page reloads & new tabs (0.1ms)
+    // 2. High-Speed IndexedDB + SessionStorage / LocalStorage Cache: Instant across page reloads & new tabs
     if (!forceRefresh && typeof window !== 'undefined') {
+      try {
+        const idbEntry = await deviceCacheGet<{
+          data: CgaDatabase;
+          timestamp: number;
+          sessionKey: string;
+        }>(`db_${sessionKey}`, CACHE_TTL_MS);
+        if (idbEntry && idbEntry.sessionKey === sessionKey && now - idbEntry.timestamp < CACHE_TTL_MS) {
+          dbCache = idbEntry;
+          return idbEntry.data;
+        }
+      } catch {}
       try {
         const stored = sessionStorage.getItem('cga_db_cache') || localStorage.getItem('cga_db_cache_v2');
         if (stored) {
@@ -1505,7 +1551,7 @@ export const cgaService = {
     const stuId = session?.userId ?? '';
 
     const MOCK_TEST_META_COLS =
-      'id,title,course_id,series_id,subject_id,subject,batch_name,duration_minutes,total_marks,marks_per_question,negative_marking,status,content_status,test_type,test_no,scheduled_date,window_start,window_end,window_hours,shuffle,show_solutions,question_count,attempts_allowed,drive_link,purge_after,retention_days,archive_downloaded_at,purge_requires_archive';
+      'id,title,course_id,series_id,subject_id,subject,batch_name,duration_minutes,total_marks,marks_per_question,negative_marking,status,content_status,test_type,test_no,scheduled_date,window_start,window_end,window_hours,shuffle,show_solutions,question_count,attempts_allowed,drive_link,purge_after,retention_days,archive_downloaded_at,purge_requires_archive,created_at';
     const TEST_ATTEMPT_SUMMARY_COLS =
       'id,test_id,student_id,score,total_marks,correct_count,wrong_count,unattempted_count,accuracy,time_taken_minutes,submitted_at';
     const MOCK_ATTEMPT_SUMMARY_COLS =
@@ -1530,6 +1576,22 @@ export const cgaService = {
             // 0ms On-Device Public Catalog Cache (30-min TTL) — eliminates repeat catalog requests
             // even across login/logout or when student-specific data refreshes
             if (!forceRefresh) {
+              try {
+                const idbPub = await deviceCacheGet<any>(PUBLIC_BOOTSTRAP_IDB_KEY, PUBLIC_BOOTSTRAP_TTL_MS);
+                if (idbPub && idbPub.success) {
+                  return {
+                    site: { data: { content: idbPub.siteContent } },
+                    faculty: idbPub.faculty ?? [],
+                    courses: idbPub.courses ?? [],
+                    achievements: idbPub.achievements ?? [],
+                    seriesRaw: idbPub.mockSeries ?? [],
+                    subjectsRaw: idbPub.mockSubjects ?? [],
+                    announcements: idbPub.announcements ?? [],
+                    allMockTestsRaw: idbPub.mockTestsMeta ?? [],
+                    publicMaterialsRaw: idbPub.studyMaterialsMeta ?? [],
+                  };
+                }
+              } catch {}
               try {
                 const rawPub = localStorage.getItem(PUBLIC_BOOTSTRAP_CACHE_KEY);
                 if (rawPub) {
@@ -1558,6 +1620,7 @@ export const cgaService = {
               if (res.ok) {
                 const json = await res.json();
                 if (json && json.success) {
+                  void deviceCacheSet(PUBLIC_BOOTSTRAP_IDB_KEY, json);
                   try {
                     localStorage.setItem(
                       PUBLIC_BOOTSTRAP_CACHE_KEY,
@@ -1588,10 +1651,16 @@ export const cgaService = {
               one(sb.from('faculty').select('*').order('name')),
               one(sb.from('courses').select('*').order('name')),
               one(sb.from('achievements').select('*')),
-              one(sb.from('mock_series').select('*').order('price')),
+              one(sb.from('mock_series').select('*').order('created_at', { ascending: false })),
               one(sb.from('mock_subjects').select('*').order('sort_order')),
               one(sb.from('announcements').select('*').order('date', { ascending: false })),
-              one(sb.from('mock_tests').select(MOCK_TEST_META_COLS)),
+              one(
+                sb
+                  .from('mock_tests')
+                  .select(MOCK_TEST_META_COLS)
+                  .order('scheduled_date', { ascending: false })
+                  .order('created_at', { ascending: false })
+              ),
             ]);
           return { site, faculty, courses, achievements, seriesRaw, subjectsRaw, announcements, allMockTestsRaw, publicMaterialsRaw: [] };
         };
@@ -1626,13 +1695,14 @@ export const cgaService = {
           seriesEnrRaw,
           seriesAttemptsRaw,
           peersRaw,
+          adminAllMockTestsRaw,
         ] = await Promise.all([
           fetchPublicBootstrap(),
           fetchAuthenticatedMaterials(),
           session
             ? isStudentOnly
               ? one(sb.from('profiles').select(PROFILE_STUDENT_SAFE_COLS).eq('id', stuId))
-              : one(sb.from('profiles').select('*').order('created_at', { ascending: false }))
+              : one(sb.from('profiles').select(PROFILE_STUDENT_SAFE_COLS).order('created_at', { ascending: false }))
             : Promise.resolve([] as Row[]),
           session
             ? isStudentOnly
@@ -1672,6 +1742,15 @@ export const cgaService = {
                 }
               })()
             : Promise.resolve([] as Row[]),
+          session && (session.role === 'ADMIN' || session.role === 'FACULTY')
+            ? one(
+                sb
+                  .from('mock_tests')
+                  .select(MOCK_TEST_META_COLS)
+                  .order('scheduled_date', { ascending: false })
+                  .order('created_at', { ascending: false })
+              )
+            : Promise.resolve([] as Row[]),
         ]);
 
         const {
@@ -1682,9 +1761,12 @@ export const cgaService = {
           seriesRaw,
           subjectsRaw,
           announcements,
-          allMockTestsRaw,
+          allMockTestsRaw: pubMockTestsRaw,
           publicMaterialsRaw,
         } = pub;
+
+        const allMockTestsRaw =
+          adminAllMockTestsRaw.length > 0 ? adminAllMockTestsRaw : pubMockTestsRaw;
 
         const effectiveMaterialsRaw = materials.length > 0 ? materials : (publicMaterialsRaw ?? []);
         const tests = allMockTestsRaw;
@@ -2320,16 +2402,21 @@ export const cgaService = {
     };
 
     if (typeof window !== 'undefined') {
-      const serialized = JSON.stringify({
+      const payloadToCache = {
         data: resultDb,
         timestamp: Date.now(),
         sessionKey,
-      });
+      };
+      // High-capacity IndexedDB cache (50–500 MB) — never hits localStorage 5 MB quota
+      void deviceCacheSet(`db_${sessionKey}`, payloadToCache);
       try {
-        sessionStorage.setItem('cga_db_cache', serialized);
-      } catch {}
-      try {
-        localStorage.setItem('cga_db_cache_v2', serialized);
+        const serialized = JSON.stringify(payloadToCache);
+        try {
+          sessionStorage.setItem('cga_db_cache', serialized);
+        } catch {}
+        try {
+          localStorage.setItem('cga_db_cache_v2', serialized);
+        } catch {}
       } catch {}
     }
 

@@ -46,7 +46,7 @@ export async function POST(request: Request) {
       }
 
       const strength = evaluatePasswordStrength(newPassword);
-      if (!strength.isValid && newPassword.length < 8) {
+      if (!strength.isValid || newPassword.length < 8) {
         return NextResponse.json(
           { error: strength.feedback[0] || 'Please create a stronger password.' },
           { status: 400 }
@@ -55,11 +55,17 @@ export async function POST(request: Request) {
     }
 
     // Verify OTP using Supabase client
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://craicxwqaygdydtdaxtw.supabase.co';
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseAnonKey =
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-      'sb_publishable_jXl_a3vn0Q7rEa6ADqzuzg_iBxBEX5c';
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+    if (!supabaseUrl || !supabaseAnonKey) {
+      return NextResponse.json(
+        { error: 'Authentication service is not configured on this server.' },
+        { status: 500 }
+      );
+    }
 
     const supabase = createClient(supabaseUrl, supabaseAnonKey, {
       auth: {

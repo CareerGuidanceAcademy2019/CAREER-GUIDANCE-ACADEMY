@@ -64,8 +64,31 @@ export async function GET(request: Request) {
         .select('id, position, question_text, question_text_bn, options, options_bn, group_id, image_path, image_alt, image_width, image_height, mock_question_keys(correct_option, explanation, explanation_bn)')
         .eq('test_id', testId)
         .order('position', { ascending: true }),
-      admin.from('mock_tests').select('id, title, questions').eq('id', testId).maybeSingle(),
+      admin
+        .from('mock_tests')
+        .select('id, title, questions, show_solutions, window_end, status')
+        .eq('id', testId)
+        .maybeSingle(),
     ]);
+
+    if (!isAdmin) {
+      if (testRow?.show_solutions === 'never') {
+        return NextResponse.json(
+          { error: 'Solutions are disabled by the administrator for this mock test.' },
+          { status: 403 }
+        );
+      }
+      if (
+        testRow?.show_solutions === 'after_window' &&
+        testRow?.window_end &&
+        Date.parse(testRow.window_end) > Date.now()
+      ) {
+        return NextResponse.json(
+          { error: 'Solutions will unlock after the official exam window closes.' },
+          { status: 403 }
+        );
+      }
+    }
 
     const jsonQs: any[] = Array.isArray(testRow?.questions) ? testRow.questions : [];
     const questions =

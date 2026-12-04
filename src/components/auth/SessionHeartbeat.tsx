@@ -38,9 +38,9 @@ export function SessionHeartbeat() {
   const checkSession = useCallback(async (force = false) => {
     if (!isProtectedRoute || isCheckingRef.current || isTerminated) return;
     const now = Date.now();
-    // Enforce 60s cooldown on tab focus/visibilitychange and 120s on routine checks
-    // to prevent redundant Supabase Auth/RPC egress when switching tabs or apps.
-    const minGapMs = force ? 60_000 : 120_000;
+    // Enforce 3-minute cooldown on tab focus/visibilitychange and 5-minute on routine checks
+    // to prevent redundant Supabase Auth/RPC egress and log ingestion when switching tabs.
+    const minGapMs = force ? 180_000 : 300_000;
     if (now - lastCheckRef.current < minGapMs) return;
 
     isCheckingRef.current = true;

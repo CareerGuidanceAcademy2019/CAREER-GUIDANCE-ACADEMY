@@ -1527,7 +1527,7 @@ export function CgaProvider({ children }: { children: React.ReactNode }) {
       const newSubs = res.subjects || [];
       setDb((prev) => ({
         ...prev,
-        mockSeries: [...(prev.mockSeries || []), newSeries],
+        mockSeries: [newSeries, ...(prev.mockSeries || [])],
         mockSubjects: [...(prev.mockSubjects || []), ...newSubs],
       }));
       if (res.copiedTestsCount && res.copiedTestsCount > 0) {

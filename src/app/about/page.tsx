@@ -43,7 +43,7 @@ export default function AboutPage() {
               </div>
               <div className="bg-white p-4 rounded-3xl shadow-xl shrink-0">
                 <img
-                  src="/cga-logo.webp"
+                  src="/cga-logo.webp?v=2"
                   alt="Career Guidance Academy (C.G.A) Udaipur"
                   width={112}
                   height={112}

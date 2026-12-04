@@ -147,7 +147,7 @@ export default function ForgotPasswordPage() {
           {/* Header */}
           <div className="flex items-center gap-3">
             <img
-              src="/cga-logo.webp"
+              src="/cga-logo.webp?v=2"
               alt="C.G.A Logo"
               width={48}
               height={48}

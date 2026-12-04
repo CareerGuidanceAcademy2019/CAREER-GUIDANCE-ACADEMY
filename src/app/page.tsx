@@ -365,7 +365,7 @@ export default function HomePage() {
                 <div className="bg-white p-5 sm:p-6 text-slate-800 shadow-xl border border-slate-200 relative">
                   <div className="flex items-center gap-3.5 pb-4 border-b border-slate-100">
                     <img
-                      src="/cga-logo.webp"
+                      src="/cga-logo.webp?v=2"
                       alt="Career Guidance Academy Logo"
                       width={96}
                       height={96}
@@ -489,6 +489,7 @@ export default function HomePage() {
                     <img
                       src={campusImages[activeGalleryIdx]?.url || campusImages[0].url}
                       alt="Classroom photo"
+                      decoding="async"
                       className="w-full h-full object-cover transition-all duration-700 ease-in-out group-hover:scale-101"
                     />
                     {/* Hover hint for full view */}
@@ -596,7 +597,13 @@ export default function HomePage() {
                         }`}
                         title="Click to view"
                       >
-                        <img src={img.url} alt="Classroom thumbnail" className="w-full h-full object-cover" />
+                        <img
+                          src={img.url}
+                          alt="Classroom thumbnail"
+                          loading={idx === 0 ? 'eager' : 'lazy'}
+                          decoding="async"
+                          className="w-full h-full object-cover"
+                        />
                       </button>
                     ))}
                   </div>
