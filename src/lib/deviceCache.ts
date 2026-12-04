@@ -1,7 +1,7 @@
 /**
  * High-Capacity On-Device Cache backed by IndexedDB (50–500 MB capacity).
- * Avoids the 5 MB localStorage quota limit and keeps portal data & unlocked solutions
- * cached locally on the user's device to minimize Supabase egress.
+ * Uses a singleton connection, handles multi-tab version changes cleanly,
+ * and automatically removes expired keys on read.
  *
  * Gracefully no-ops during SSR or if IndexedDB is unavailable/blocked.
  */
@@ -15,13 +15,17 @@ interface CacheEnvelope<T> {
   timestamp: number;
 }
 
+let dbPromise: Promise<IDBDatabase | null> | null = null;
+
 function isBrowserIdbAvailable(): boolean {
   return typeof window !== 'undefined' && typeof window.indexedDB !== 'undefined';
 }
 
 function openDb(): Promise<IDBDatabase | null> {
   if (!isBrowserIdbAvailable()) return Promise.resolve(null);
-  return new Promise((resolve) => {
+  if (dbPromise) return dbPromise;
+
+  dbPromise = new Promise((resolve) => {
     try {
       const req = window.indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
@@ -30,13 +34,32 @@ function openDb(): Promise<IDBDatabase | null> {
           db.createObjectStore(STORE_NAME);
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-      req.onblocked = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        db.onclose = () => {
+          dbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        dbPromise = null;
+        resolve(null);
+      };
+      req.onblocked = () => {
+        dbPromise = null;
+        resolve(null);
+      };
     } catch {
+      dbPromise = null;
       resolve(null);
     }
   });
+
+  return dbPromise;
 }
 
 export async function deviceCacheGet<T>(key: string, maxAgeMs?: number): Promise<T | null> {
@@ -55,6 +78,7 @@ export async function deviceCacheGet<T>(key: string, maxAgeMs?: number): Promise
         }
         if (typeof maxAgeMs === 'number' && maxAgeMs > 0) {
           if (Date.now() - Number(env.timestamp || 0) > maxAgeMs) {
+            void deviceCacheRemove(key);
             resolve(null);
             return;
           }

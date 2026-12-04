@@ -18,6 +18,7 @@ import {
   ChevronRight,
   Globe,
   Lock,
+  RefreshCw,
 } from 'lucide-react';
 import { CGALogo } from '@/components/ui/CGALogo';
 import { PortalContentSkeleton } from '@/components/ui/PageSkeleton';
@@ -38,9 +39,23 @@ const STUDENT_NAV = [
 
 export default function StudentPortalLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { isHydrated, session, currentStudent } = useCga();
+  const { isHydrated, session, currentStudent, refresh, showToast } = useCga();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
   const closeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleManualSync = async () => {
+    if (isSyncing) return;
+    setIsSyncing(true);
+    try {
+      await refresh(true);
+      showToast('Portal Synced', 'Latest tests, courses, and payment status loaded.', 'success');
+    } catch {
+      showToast('Sync Failed', 'Could not refresh right now. Please try again.', 'error');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
 
   const openSidebar = () => {
     if (closeTimerRef.current) {
@@ -255,9 +270,20 @@ export default function StudentPortalLayout({ children }: { children: React.Reac
             </nav>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={handleManualSync}
+              disabled={isSyncing}
+              title="Sync latest tests, payments, and live classes"
+              aria-label="Sync portal data"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-blue-50 hover:border-[#0056b3] text-slate-700 hover:text-[#0056b3] text-xs font-semibold transition-all cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-[#0056b3]' : ''}`} />
+              <span className="hidden sm:inline">{isSyncing ? 'Syncing…' : 'Sync'}</span>
+            </button>
             {currentStudent && (
-              <span className="text-xs font-semibold text-slate-700 max-w-[140px] sm:max-w-none truncate">
+              <span className="text-xs font-semibold text-slate-700 max-w-[120px] sm:max-w-none truncate">
                 {currentStudent.name}
               </span>
             )}

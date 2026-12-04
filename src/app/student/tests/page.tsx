@@ -446,11 +446,14 @@ export default function StudentMockTestsPage() {
     };
   }, [activeTest?.id, selectedAnswers]);
 
-  // Fetch authoritative unmasked solutions whenever completedAttempt is shown (with 30-day IndexedDB cache)
+  // Fetch authoritative unmasked solutions whenever completedAttempt is shown (with 30-day versioned IndexedDB cache)
   useEffect(() => {
     if (!completedAttempt?.testId) return;
     let active = true;
-    const solCacheKey = `solutions_${currentStudent?.id || 'anon'}_${completedAttempt.testId}`;
+    const matchedTest = (db.mockTests || []).find((t) => t.id === completedAttempt.testId);
+    const qCount = Number(matchedTest?.questionCount || matchedTest?.questions?.length || 0);
+    const tMarks = Number(matchedTest?.totalMarks || completedAttempt.totalMarks || 0);
+    const solCacheKey = `solutions_${currentStudent?.id || 'anon'}_${completedAttempt.testId}_q${qCount}_m${tMarks}`;
     const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
     (async () => {
@@ -481,7 +484,7 @@ export default function StudentMockTestsPage() {
     return () => {
       active = false;
     };
-  }, [completedAttempt?.testId, currentStudent?.id]);
+  }, [completedAttempt?.testId, completedAttempt?.totalMarks, currentStudent?.id, db.mockTests]);
 
   // Countdown timer effect when a test is active
   useEffect(() => {

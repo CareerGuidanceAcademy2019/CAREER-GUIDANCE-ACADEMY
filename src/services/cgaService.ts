@@ -501,8 +501,31 @@ const CACHE_TTL_MS = 15 * 60 * 1000;
 const PUBLIC_BOOTSTRAP_CACHE_KEY = 'cga_public_bootstrap_v5';
 const PUBLIC_BOOTSTRAP_IDB_KEY = 'public_bootstrap_v5';
 const PUBLIC_BOOTSTRAP_TTL_MS = 30 * 60 * 1000;
-let dbCache: { data: CgaDatabase; timestamp: number; sessionKey: string } | null = null;
+let dbCache: { data: CgaDatabase; timestamp: number; sessionKey: string; catalogVersion?: string } | null = null;
 let pendingLoadPromise: Promise<CgaDatabase> | null = null;
+let lastVersionCheckAt = 0;
+let latestKnownCatalogVersion = '';
+const VERSION_CHECK_THROTTLE_MS = 60_000;
+
+async function fetchCatalogVersionStamp(): Promise<string> {
+  if (typeof window === 'undefined') return '';
+  const now = Date.now();
+  if (now - lastVersionCheckAt < VERSION_CHECK_THROTTLE_MS && latestKnownCatalogVersion) {
+    return latestKnownCatalogVersion;
+  }
+  lastVersionCheckAt = now;
+  try {
+    const res = await fetch('/api/public/version');
+    if (res.ok) {
+      const json = await res.json();
+      if (json && typeof json.v === 'string') {
+        latestKnownCatalogVersion = json.v;
+        return json.v;
+      }
+    }
+  } catch {}
+  return latestKnownCatalogVersion;
+}
 
 let _lastSessionCheckTime = 0;
 let _lastSessionCheckResult = true;
@@ -1503,32 +1526,37 @@ export const cgaService = {
     const sessionKey = `${session?.role || 'anon'}_${session?.userId || 'none'}`;
     const now = Date.now();
 
-    // 1. High-Speed Memory Cache: Return immediately (0ms) if data is recent (< 5 mins)
+    // 1. High-Speed Memory Cache: Return immediately if data is recent (< 15 mins) and catalog version matches
     if (!forceRefresh && dbCache && dbCache.sessionKey === sessionKey && (now - dbCache.timestamp < CACHE_TTL_MS)) {
-      return dbCache.data;
+      const serverV = await fetchCatalogVersionStamp();
+      if (!serverV || !dbCache.catalogVersion || serverV === dbCache.catalogVersion) {
+        return dbCache.data;
+      }
+      await deviceCacheRemove(PUBLIC_BOOTSTRAP_IDB_KEY);
+      try {
+        localStorage.removeItem(PUBLIC_BOOTSTRAP_CACHE_KEY);
+      } catch {}
     }
 
-    // 2. High-Speed IndexedDB + SessionStorage / LocalStorage Cache: Instant across page reloads & new tabs
+    // 2. High-Speed IndexedDB Cache: Instant across page reloads & new tabs without blocking main thread
     if (!forceRefresh && typeof window !== 'undefined') {
       try {
         const idbEntry = await deviceCacheGet<{
           data: CgaDatabase;
           timestamp: number;
           sessionKey: string;
+          catalogVersion?: string;
         }>(`db_${sessionKey}`, CACHE_TTL_MS);
         if (idbEntry && idbEntry.sessionKey === sessionKey && now - idbEntry.timestamp < CACHE_TTL_MS) {
-          dbCache = idbEntry;
-          return idbEntry.data;
-        }
-      } catch {}
-      try {
-        const stored = sessionStorage.getItem('cga_db_cache') || localStorage.getItem('cga_db_cache_v2');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (parsed && parsed.sessionKey === sessionKey && (now - parsed.timestamp < CACHE_TTL_MS)) {
-            dbCache = parsed;
-            return parsed.data;
+          const serverV = await fetchCatalogVersionStamp();
+          if (!serverV || !idbEntry.catalogVersion || serverV === idbEntry.catalogVersion) {
+            dbCache = idbEntry;
+            return idbEntry.data;
           }
+          await deviceCacheRemove(PUBLIC_BOOTSTRAP_IDB_KEY);
+          try {
+            localStorage.removeItem(PUBLIC_BOOTSTRAP_CACHE_KEY);
+          } catch {}
         }
       } catch {}
     }
@@ -2395,29 +2423,23 @@ export const cgaService = {
       })(),
     };
 
+    const catalogVersion = latestKnownCatalogVersion || (await fetchCatalogVersionStamp());
+
     dbCache = {
       data: resultDb,
       timestamp: Date.now(),
       sessionKey,
+      catalogVersion,
     };
 
     if (typeof window !== 'undefined') {
-      const payloadToCache = {
+      // High-capacity asynchronous IndexedDB cache (50–500 MB) — avoids main-thread JSON.stringify lag
+      void deviceCacheSet(`db_${sessionKey}`, {
         data: resultDb,
         timestamp: Date.now(),
         sessionKey,
-      };
-      // High-capacity IndexedDB cache (50–500 MB) — never hits localStorage 5 MB quota
-      void deviceCacheSet(`db_${sessionKey}`, payloadToCache);
-      try {
-        const serialized = JSON.stringify(payloadToCache);
-        try {
-          sessionStorage.setItem('cga_db_cache', serialized);
-        } catch {}
-        try {
-          localStorage.setItem('cga_db_cache_v2', serialized);
-        } catch {}
-      } catch {}
+        catalogVersion,
+      });
     }
 
     return resultDb;
