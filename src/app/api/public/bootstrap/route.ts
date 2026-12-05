@@ -14,7 +14,7 @@ import { createAdminSupabase, requireAdmin } from '@/lib/supabase/server';
  */
 
 export const MOCK_TEST_METADATA_COLUMNS =
-  'id,title,course_id,series_id,subject_id,subject,batch_name,duration_minutes,total_marks,marks_per_question,negative_marking,status,content_status,test_type,test_no,scheduled_date,window_start,window_end,window_hours,shuffle,show_solutions,question_count,attempts_allowed,purge_after,retention_days,archive_downloaded_at,purge_requires_archive,created_at';
+  'id,title,course_id,series_id,subject_id,subject,batch_name,duration_minutes,total_marks,marks_per_question,negative_marking,status,content_status,test_type,test_no,scheduled_date,window_start,window_end,window_hours,shuffle,show_solutions,question_count,attempts_allowed,purge_after,retention_days,archive_downloaded_at,purge_requires_archive';
 
 export const STUDY_MATERIAL_PUBLIC_COLUMNS =
   'id,title,course_id,series_id,type,ca_category,access_scope,subject,author,pages,file_size,uploaded_date,description,price';
@@ -61,7 +61,7 @@ export async function GET(request: Request) {
           .select(MOCK_TEST_METADATA_COLUMNS)
           .in('status', ['Published', 'published', 'launched', 'ready'])
           .order('scheduled_date', { ascending: false })
-          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
       ),
       safeList(sb.from('study_materials').select(STUDY_MATERIAL_PUBLIC_COLUMNS).order('uploaded_date', { ascending: false })),
     ]);

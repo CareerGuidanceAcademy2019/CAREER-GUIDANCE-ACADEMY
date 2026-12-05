@@ -13,9 +13,10 @@ export async function GET() {
     const [testRes, seriesRes, annRes] = await Promise.all([
       sb
         .from('mock_tests')
-        .select('created_at')
+        .select('id, scheduled_date')
         .in('status', ['Published', 'published', 'launched', 'ready'])
-        .order('created_at', { ascending: false })
+        .order('scheduled_date', { ascending: false })
+        .order('id', { ascending: false })
         .limit(1)
         .maybeSingle(),
       sb
@@ -32,7 +33,7 @@ export async function GET() {
         .maybeSingle(),
     ]);
 
-    const latestTest = testRes.data?.created_at || '';
+    const latestTest = testRes.data ? `${testRes.data.id}:${testRes.data.scheduled_date || ''}` : '';
     const latestSeries = seriesRes.data?.created_at || '';
     const latestAnn = annRes.data?.date || '';
     const v = `${latestTest}|${latestSeries}|${latestAnn}`;

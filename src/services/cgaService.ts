@@ -498,8 +498,8 @@ const toSeriesAttempt = (r: Row, studentName: string, studentCode: string, stude
 // so returning/navigating users load from IndexedDB with 0 Supabase egress,
 // while Admin edits and student mutations still call invalidateDbCache() + refresh(true) immediately.
 const CACHE_TTL_MS = 15 * 60 * 1000;
-const PUBLIC_BOOTSTRAP_CACHE_KEY = 'cga_public_bootstrap_v5';
-const PUBLIC_BOOTSTRAP_IDB_KEY = 'public_bootstrap_v5';
+const PUBLIC_BOOTSTRAP_CACHE_KEY = 'cga_public_bootstrap_v6';
+const PUBLIC_BOOTSTRAP_IDB_KEY = 'public_bootstrap_v6';
 const PUBLIC_BOOTSTRAP_TTL_MS = 30 * 60 * 1000;
 let dbCache: { data: CgaDatabase; timestamp: number; sessionKey: string; catalogVersion?: string } | null = null;
 let pendingLoadPromise: Promise<CgaDatabase> | null = null;
@@ -1546,7 +1546,7 @@ export const cgaService = {
           timestamp: number;
           sessionKey: string;
           catalogVersion?: string;
-        }>(`db_${sessionKey}`, CACHE_TTL_MS);
+        }>(`db_v2_${sessionKey}`, CACHE_TTL_MS);
         if (idbEntry && idbEntry.sessionKey === sessionKey && now - idbEntry.timestamp < CACHE_TTL_MS) {
           const serverV = await fetchCatalogVersionStamp();
           if (!serverV || !idbEntry.catalogVersion || serverV === idbEntry.catalogVersion) {
@@ -1579,7 +1579,7 @@ export const cgaService = {
     const stuId = session?.userId ?? '';
 
     const MOCK_TEST_META_COLS =
-      'id,title,course_id,series_id,subject_id,subject,batch_name,duration_minutes,total_marks,marks_per_question,negative_marking,status,content_status,test_type,test_no,scheduled_date,window_start,window_end,window_hours,shuffle,show_solutions,question_count,attempts_allowed,drive_link,purge_after,retention_days,archive_downloaded_at,purge_requires_archive,created_at';
+      'id,title,course_id,series_id,subject_id,subject,batch_name,duration_minutes,total_marks,marks_per_question,negative_marking,status,content_status,test_type,test_no,scheduled_date,window_start,window_end,window_hours,shuffle,show_solutions,question_count,attempts_allowed,drive_link,purge_after,retention_days,archive_downloaded_at,purge_requires_archive';
     const TEST_ATTEMPT_SUMMARY_COLS =
       'id,test_id,student_id,score,total_marks,correct_count,wrong_count,unattempted_count,accuracy,time_taken_minutes,submitted_at';
     const MOCK_ATTEMPT_SUMMARY_COLS =
@@ -1687,7 +1687,7 @@ export const cgaService = {
                   .from('mock_tests')
                   .select(MOCK_TEST_META_COLS)
                   .order('scheduled_date', { ascending: false })
-                  .order('created_at', { ascending: false })
+                  .order('id', { ascending: false })
               ),
             ]);
           return { site, faculty, courses, achievements, seriesRaw, subjectsRaw, announcements, allMockTestsRaw, publicMaterialsRaw: [] };
@@ -1776,7 +1776,7 @@ export const cgaService = {
                   .from('mock_tests')
                   .select(MOCK_TEST_META_COLS)
                   .order('scheduled_date', { ascending: false })
-                  .order('created_at', { ascending: false })
+                  .order('id', { ascending: false })
               )
             : Promise.resolve([] as Row[]),
         ]);
@@ -2434,7 +2434,7 @@ export const cgaService = {
 
     if (typeof window !== 'undefined') {
       // High-capacity asynchronous IndexedDB cache (50–500 MB) — avoids main-thread JSON.stringify lag
-      void deviceCacheSet(`db_${sessionKey}`, {
+      void deviceCacheSet(`db_v2_${sessionKey}`, {
         data: resultDb,
         timestamp: Date.now(),
         sessionKey,
