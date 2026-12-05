@@ -1583,7 +1583,7 @@ export const cgaService = {
     const TEST_ATTEMPT_SUMMARY_COLS =
       'id,test_id,student_id,score,total_marks,correct_count,wrong_count,unattempted_count,accuracy,time_taken_minutes,submitted_at';
     const MOCK_ATTEMPT_SUMMARY_COLS =
-      'id,test_id,student_id,started_at,submitted_at,score,total_marks,correct_count,wrong_count,unattempted_count,accuracy,time_taken_seconds,time_taken_minutes,rank';
+      'id,test_id,student_id,started_at,submitted_at,score,correct_count,wrong_count,unattempted_count,accuracy,time_taken_seconds,rank,attempt_number';
 
     const loadTask = (async () => {
       try {

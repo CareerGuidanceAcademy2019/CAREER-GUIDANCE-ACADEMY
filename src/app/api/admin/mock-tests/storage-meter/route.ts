@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     // 2. Mock tests status breakdown
     const { data: allTests } = await supabaseAdmin
       .from('mock_tests')
-      .select('id, title, content_status, purge_after, retention_days, archive_downloaded_at, purge_requires_archive, created_at');
+      .select('id, title, content_status, purge_after, retention_days, archive_downloaded_at, purge_requires_archive');
 
     const tests = allTests || [];
     let draftCount = 0;
