@@ -1522,7 +1522,60 @@ export const cgaService = {
   },
 
   // ============ LOAD EVERYTHING THE CURRENT USER MAY SEE (RLS-filtered) ============
-  async loadDatabase(session: AuthSession | null, forceRefresh = false): Promise<CgaDatabase> {
+  async loadAttemptAnswers(attemptId: string): Promise<Record<string, number>> {
+    if (!attemptId) return {};
+    const cacheKey = `attempt_answers_v1_${attemptId}`;
+    const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = await deviceCacheGet<Record<string, number>>(cacheKey, THIRTY_DAYS_MS);
+        if (cached && typeof cached === 'object') return cached;
+      } catch {}
+    }
+
+    const sb = this.client();
+    let rawAnswers: unknown = null;
+
+    try {
+      const { data: ma } = await sb
+        .from('mock_attempts')
+        .select('answers')
+        .eq('id', attemptId)
+        .maybeSingle();
+      if (ma?.answers && typeof ma.answers === 'object') {
+        rawAnswers = ma.answers;
+      }
+    } catch {}
+
+    if (!rawAnswers) {
+      try {
+        const { data: ta } = await sb
+          .from('test_attempts')
+          .select('answers')
+          .eq('id', attemptId)
+          .maybeSingle();
+        if (ta?.answers && typeof ta.answers === 'object') {
+          rawAnswers = ta.answers;
+        }
+      } catch {}
+    }
+
+    const normalized: Record<string, number> = {};
+    if (rawAnswers && typeof rawAnswers === 'object') {
+      for (const [k, v] of Object.entries(rawAnswers as Record<string, unknown>)) {
+        const num = typeof v === 'number' ? v : Number(v);
+        if (!Number.isNaN(num)) normalized[k] = num;
+      }
+    }
+
+    if (typeof window !== 'undefined' && Object.keys(normalized).length > 0) {
+      void deviceCacheSet(cacheKey, normalized);
+    }
+    return normalized;
+  },
+
+  async loadDatabase(session: AuthSession | null, forceRefresh = false, catalogVersionHint?: string): Promise<CgaDatabase> {
     const sessionKey = `${session?.role || 'anon'}_${session?.userId || 'none'}`;
     const now = Date.now();
 
@@ -1643,8 +1696,12 @@ export const cgaService = {
             }
 
             try {
-              const bustParam = forceRefresh ? `?bust=${Date.now()}` : '';
-              const res = await fetch(`/api/public/bootstrap${bustParam}`);
+              const queryParam = catalogVersionHint
+                ? `?v=${encodeURIComponent(catalogVersionHint)}`
+                : forceRefresh && session?.role === 'ADMIN'
+                  ? `?bust=${Date.now()}`
+                  : '';
+              const res = await fetch(`/api/public/bootstrap${queryParam}`);
               if (res.ok) {
                 const json = await res.json();
                 if (json && json.success) {
@@ -1677,7 +1734,14 @@ export const cgaService = {
                 data: null,
               })),
               one(sb.from('faculty').select('*').order('name')),
-              one(sb.from('courses').select('*').order('name')),
+              one(
+                sb
+                  .from('courses')
+                  .select(
+                    'id,name,category,sub_category,board,class_level,description,syllabus_highlights,price,instalment_available,first_instalment,faculty_id,batch_name,batch_size,seats_available,waiting_list_count,duration,start_date,schedule,status,featured,mode,monthly_fee,material_delivery,faculty_name,bundled_material_ids,bundled_test_ids,is_package_bundle'
+                  )
+                  .order('name')
+              ),
               one(sb.from('achievements').select('*')),
               one(sb.from('mock_series').select('*').order('created_at', { ascending: false })),
               one(sb.from('mock_subjects').select('*').order('sort_order')),
@@ -1699,11 +1763,21 @@ export const cgaService = {
         const fetchAuthenticatedMaterials = async (): Promise<Row[]> => {
           if (!session) return [];
           if (isStudentOnly && typeof window !== 'undefined') {
+            const matCacheKey = `materials_v1_${stuId}`;
+            if (!forceRefresh) {
+              try {
+                const cachedMats = await deviceCacheGet<Row[]>(matCacheKey, CACHE_TTL_MS);
+                if (Array.isArray(cachedMats)) {
+                  return cachedMats;
+                }
+              } catch {}
+            }
             try {
               const res = await fetch('/api/materials/list', { cache: 'no-store' });
               if (res.ok) {
                 const json = await res.json();
                 if (json && Array.isArray(json.materials)) {
+                  void deviceCacheSet(matCacheKey, json.materials);
                   return json.materials;
                 }
               }
@@ -1744,7 +1818,7 @@ export const cgaService = {
             : Promise.resolve([] as Row[]),
           session
             ? isStudentOnly
-              ? one(sb.from('test_attempts').select('*').eq('student_id', stuId).order('submitted_at', { ascending: false }))
+              ? one(sb.from('test_attempts').select(TEST_ATTEMPT_SUMMARY_COLS).eq('student_id', stuId).order('submitted_at', { ascending: false }))
               : one(sb.from('test_attempts').select(TEST_ATTEMPT_SUMMARY_COLS).order('submitted_at', { ascending: false }))
             : Promise.resolve([] as Row[]),
           session && session.role === 'ADMIN'
@@ -1757,7 +1831,7 @@ export const cgaService = {
             : Promise.resolve([] as Row[]),
           session
             ? isStudentOnly
-              ? one(sb.from('mock_attempts').select('*').eq('student_id', stuId).order('submitted_at', { ascending: false }))
+              ? one(sb.from('mock_attempts').select(MOCK_ATTEMPT_SUMMARY_COLS).eq('student_id', stuId).order('submitted_at', { ascending: false }))
               : one(sb.from('mock_attempts').select(MOCK_ATTEMPT_SUMMARY_COLS).order('submitted_at', { ascending: false }))
             : Promise.resolve([] as Row[]),
           session && session.role === 'STUDENT'
@@ -2795,6 +2869,9 @@ export const cgaService = {
     const isUuidStudent = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(effectiveStudentId);
 
     // 1. Insert into payment_requests table
+    let feePaymentPersisted = false;
+    let lastDbError: string | null = null;
+
     if (isUuidStudent) {
       try {
         const reqPayload: Record<string, unknown> = {
@@ -2821,9 +2898,11 @@ export const cgaService = {
           paymentRequestId = prData.id;
         }
         if (prErr) {
+          lastDbError = prErr.message || lastDbError;
           console.warn('[submitPaymentVerification] payment_requests insert warning:', prErr);
         }
       } catch (e) {
+        lastDbError = e instanceof Error ? e.message : lastDbError;
         console.warn('[submitPaymentVerification] payment_requests insert exception:', e);
       }
     }
@@ -2855,12 +2934,25 @@ export const cgaService = {
           .single();
         if (inserted && (inserted as { id?: string }).id) {
           newPayment.id = (inserted as { id: string }).id;
+          feePaymentPersisted = true;
         }
         if (insertError) {
+          lastDbError = insertError.message || lastDbError;
           console.error('[submitPaymentVerification] fee_payments insert error:', insertError);
         }
       } catch (e) {
+        lastDbError = e instanceof Error ? e.message : lastDbError;
         console.error('[submitPaymentVerification] fee_payments exception:', e);
+      }
+
+      // Never report false success if the payment failed to persist in Supabase
+      if (!feePaymentPersisted && !paymentRequestId) {
+        return {
+          success: false,
+          error:
+            lastDbError ||
+            'Could not save your payment submission to the server. Please check your internet connection and try again.',
+        };
       }
     }
 
@@ -2910,12 +3002,15 @@ export const cgaService = {
     const sb = this.client();
     let approvedPayment: FeePayment | null = null;
 
-    // 1. Try atomic database approval RPC
+    // 1. Try atomic database approval RPC first — if it succeeds, return immediately to avoid double-crediting paid_amount
     try {
-      await sb.rpc('cga_direct_approve_fee_payment', {
+      const { data: rpcData, error: rpcErr } = await sb.rpc('cga_direct_approve_fee_payment', {
         p_payment_id: paymentId,
         p_reviewed_by: reviewedBy,
       });
+      if (!rpcErr && rpcData && (rpcData as any).success === true) {
+        return { success: true };
+      }
     } catch (e) {
       console.warn('[approvePayment] cga_direct_approve_fee_payment notice:', e);
     }
@@ -3110,16 +3205,35 @@ export const cgaService = {
           }
         } catch {}
       } else if (targetStudentId && targetSeriesId) {
-        // Course enrolment unlocking
+        // Course enrolment unlocking with authoritative server course price & cumulative paid tracking
         try {
+          const [{ data: courseRow }, { data: existingEnr }] = await Promise.all([
+            sb.from('courses').select('price').eq('id', targetSeriesId).maybeSingle(),
+            sb
+              .from('enrollments')
+              .select('paid_amount, total_fee, enrolled_date')
+              .eq('student_id', targetStudentId)
+              .eq('course_id', targetSeriesId)
+              .maybeSingle(),
+          ]);
+
+          const thisAmount = Math.max(0, Number(raw.amount || 0));
+          const authoritativeFee = Math.max(
+            Number(courseRow?.price || 0),
+            Number(existingEnr?.total_fee || 0),
+            thisAmount
+          );
+          const cumulativePaid = Math.max(0, Number(existingEnr?.paid_amount || 0)) + thisAmount;
+          const remainingDue = Math.max(0, authoritativeFee - cumulativePaid);
+
           await sb.from('enrollments').upsert(
             {
               student_id: targetStudentId,
               course_id: targetSeriesId,
-              enrolled_date: new Date().toISOString().slice(0, 10),
-              paid_amount: Number(raw.amount || 0),
-              total_fee: Number(raw.amount || 0),
-              due_amount: 0,
+              enrolled_date: existingEnr?.enrolled_date || new Date().toISOString().slice(0, 10),
+              paid_amount: cumulativePaid,
+              total_fee: authoritativeFee,
+              due_amount: remainingDue,
               progress: 0,
               access_valid_until: new Date(Date.now() + 180 * 24 * 3600 * 1000).toISOString(),
             },
@@ -3394,6 +3508,23 @@ export const cgaService = {
   },
 
   async upsertFaculty(f: FacultyMember): Promise<ServiceResult> {
+    invalidateDbCache();
+    // Route through /api/admin/faculty so raster base64 photos are offloaded to Supabase `media` storage
+    if (typeof window !== 'undefined') {
+      try {
+        const res = await fetch('/api/admin/faculty', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(f),
+        });
+        if (res.ok) return { success: true };
+        const json = await res.json().catch(() => null);
+        if (res.status === 400 || res.status === 403 || res.status === 429) {
+          return { success: false, error: json?.error || 'Save failed.' };
+        }
+      } catch {}
+    }
+
     const { error } = await this.client().from('faculty').upsert({
       id: f.id,
       name: f.name,

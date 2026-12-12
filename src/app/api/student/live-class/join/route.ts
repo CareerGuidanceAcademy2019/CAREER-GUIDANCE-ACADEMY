@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createAdminSupabase, requireActiveSession } from '@/lib/supabase/server';
+import { isAdminOrFacultyRole } from '@/lib/mockTestAccess';
 
 /**
  * Strict Server-Verified Live Class Join Endpoint (/api/student/live-class/join?courseId=...)
@@ -32,13 +33,7 @@ export async function GET(request: Request) {
     const { user, role } = active;
     const admin = createAdminSupabase();
 
-    const isAdminOrFaculty =
-      role === 'admin' ||
-      role === 'ADMIN' ||
-      role === 'faculty' ||
-      role === 'FACULTY' ||
-      user.email === 'angatsaha825@gmail.com' ||
-      user.email === 'careerguidanceacademy2019@gmail.com';
+    const isAdminOrFaculty = isAdminOrFacultyRole(role);
 
     // 1. Verify course exists and is an Online course
     const { data: course, error: courseErr } = await admin

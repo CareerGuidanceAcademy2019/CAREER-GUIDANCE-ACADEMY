@@ -29,39 +29,6 @@ function checkEdgeRateLimit(
   return { allowed: true, retryAfter: 0, limit };
 }
 
-// In-memory session verification cache (short TTL of 45 seconds to avoid RPC spamming on rapid route/API transitions)
-const sessionActiveCache = new Map<string, { active: boolean; expiresAt: number }>();
-
-async function verifySessionActiveWithCache(
-  supabase: any,
-  userId: string
-): Promise<boolean> {
-  const now = Date.now();
-  // Periodic cleanup
-  if (sessionActiveCache.size > 1000) {
-    for (const [k, v] of sessionActiveCache.entries()) {
-      if (now > v.expiresAt) sessionActiveCache.delete(k);
-    }
-  }
-
-  const cached = sessionActiveCache.get(userId);
-  if (cached && now < cached.expiresAt) {
-    return cached.active;
-  }
-
-  try {
-    const { data: isActive } = await supabase.rpc('is_current_session_active');
-    const active = isActive !== false;
-    sessionActiveCache.set(userId, {
-      active,
-      expiresAt: now + 45000, // Cache for 45s
-    });
-    return active;
-  } catch {
-    return true; // Fail-open on transient network/RPC drops
-  }
-}
-
 /**
  * Refreshes the Supabase session cookie and gates the portals.
  * Fine-grained role checks happen in the layouts AND, authoritatively, in Postgres RLS.
@@ -85,7 +52,9 @@ export async function proxy(request: NextRequest) {
     if (origin && host) {
       try {
         const originUrl = new URL(origin);
-        if (originUrl.host !== host && !originUrl.host.endsWith('.trycloudflare.com')) {
+        const allowDevTunnel =
+          process.env.NODE_ENV !== 'production' && originUrl.host.endsWith('.trycloudflare.com');
+        if (originUrl.host !== host && !allowDevTunnel) {
           return new NextResponse('Forbidden: Cross-site request rejected.', { status: 403 });
         }
       } catch {
@@ -147,21 +116,13 @@ export async function proxy(request: NextRequest) {
         }
       );
       try {
-        const { data, error } = await supabase.auth.getUser();
+        const { data } = await supabase.auth.getUser();
         if (data?.user) {
           user = data.user;
-        } else if (
-          !path.startsWith('/admin') &&
-          error &&
-          (error.status === 0 || error.status === 500 || error.status === 502 || error.status === 503 || error.status === 504)
-        ) {
-          // Fail-open on transient network/GoTrue timeout during rush hour for active students only (never for /admin)
-          user = { id: 'transient-pass' } as any;
         }
       } catch {
-        if (!path.startsWith('/admin')) {
-          user = { id: 'transient-pass' } as any;
-        }
+        // Fail-closed: unverified sessions must re-authenticate
+        user = null;
       }
     }
   }

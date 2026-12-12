@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createAdminSupabase, requireActiveSession } from '@/lib/supabase/server';
+import { isAdminOrFacultyRole } from '@/lib/mockTestAccess';
 
 const SERIES_TO_COURSES_MAP: Record<string, string[]> = {
   'series-ttet-paper1': ['crs-tet-1-online', 'crs-tet-1-offline', 'crs-tet-1', 'series-ttet-paper1'],
@@ -47,13 +48,7 @@ export async function GET(request: Request) {
     const { user, role } = active;
     const admin = createAdminSupabase();
 
-    const isAdminOrFaculty =
-      role === 'admin' ||
-      role === 'ADMIN' ||
-      role === 'faculty' ||
-      role === 'FACULTY' ||
-      user.email === 'angatsaha825@gmail.com' ||
-      user.email === 'careerguidanceacademy2019@gmail.com';
+    const isAdminOrFaculty = isAdminOrFacultyRole(role);
 
     const { data: materials, error } = await admin
       .from('study_materials')
@@ -163,8 +158,7 @@ export async function GET(request: Request) {
           (verifiedPayments || []).some(
             (vp: any) =>
               vp.item_id === m.id ||
-              vp.course_id === m.id ||
-              (vp.remarks && String(vp.remarks).includes(m.id))
+              vp.course_id === m.id
           );
       }
 

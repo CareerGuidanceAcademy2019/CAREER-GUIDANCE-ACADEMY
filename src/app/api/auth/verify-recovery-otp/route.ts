@@ -30,6 +30,12 @@ export async function POST(request: Request) {
     const cleanEmail = email.trim().toLowerCase();
     const cleanOtp = String(otp || '').replace(/\D/g, '').trim();
 
+    // Per-email OTP brute-force protection
+    const emailRateRes = await checkRateLimit(`recovery_otp_email_${cleanEmail}`, 10, 900);
+    if (!emailRateRes.allowed) {
+      return createRateLimitResponse(emailRateRes);
+    }
+
     if (!cleanOtp || cleanOtp.length < 6) {
       return NextResponse.json(
         { error: 'Please enter the 6-digit OTP code sent to your email.' },

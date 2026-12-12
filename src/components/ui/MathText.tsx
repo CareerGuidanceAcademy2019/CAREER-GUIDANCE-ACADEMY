@@ -23,51 +23,46 @@ function escapeHtml(str: string): string {
 }
 
 /**
- * Parses markdown-style tables into clean HTML table strings.
+ * Parses markdown-style tables into safe tokenized HTML table strings directly,
+ * preventing user-supplied raw HTML from ever matching a post-parse HTML regex.
  */
-function parseMarkdownTables(text: string): string {
+function parseMarkdownTables(text: string, pushToken: (html: string) => string): string {
   const lines = text.split('\n');
   const result: string[] = [];
   let inTable = false;
   let tableRows: string[][] = [];
-  let isHeader = true;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (line.startsWith('|') && line.endsWith('|')) {
-      // Possible table row
       const cells = line
         .slice(1, -1)
         .split('|')
         .map((c) => c.trim());
 
-      // Check if separator line (|---|---|)
       const isSeparator = cells.every((c) => /^:?-+:?$/.test(c));
       if (isSeparator) {
-        isHeader = false;
         continue;
       }
 
       if (!inTable) {
         inTable = true;
-        isHeader = true;
         tableRows = [];
       }
 
       tableRows.push(cells);
     } else {
       if (inTable) {
-        // Close table
-        result.push(renderTableHtml(tableRows));
+        result.push(pushToken(renderTableHtml(tableRows)));
         inTable = false;
         tableRows = [];
       }
-      result.push(line);
+      result.push(lines[i]);
     }
   }
 
   if (inTable) {
-    result.push(renderTableHtml(tableRows));
+    result.push(pushToken(renderTableHtml(tableRows)));
   }
 
   return result.join('\n');
@@ -175,19 +170,21 @@ function preprocessMathExpressions(input: string): string {
 function renderMathAndFormatting(rawText: string): string {
   if (!rawText) return '';
 
+  // Per-call nonce prevents user-supplied text from spoofing internal token placeholders
+  const nonce = Math.random().toString(36).slice(2, 10);
+  const tokenPrefix = `@@CGASAFE_${nonce}_`;
+  const tokenRegex = new RegExp(`@@CGASAFE_${nonce}_(\\d+)@@`, 'g');
+
   const safeTokens: string[] = [];
   const pushToken = (html: string) => {
-    const token = `@@CGASAFETOKEN${safeTokens.length}@@`;
+    const token = `${tokenPrefix}${safeTokens.length}@@`;
     safeTokens.push(html);
     return token;
   };
 
-  // 1. Preprocess Word Unicode math and algebraic fractions, then isolate Markdown tables
+  // 1. Preprocess Word Unicode math and algebraic fractions, then tokenize ONLY genuine Markdown tables
   let content = preprocessMathExpressions(rawText);
-  content = parseMarkdownTables(content).replace(
-    /<div class="my-3 overflow-x-auto[\s\S]*?<\/table><\/div>/g,
-    (tableHtml) => pushToken(tableHtml)
-  );
+  content = parseMarkdownTables(content, pushToken);
 
   // 2. Process block math: $$ formula $$
   content = content.replace(/\$\$([\s\S]+?)\$\$/g, (_, math) => {
@@ -229,7 +226,7 @@ function renderMathAndFormatting(rawText: string): string {
   content = content.replace(/\n/g, '<br />');
 
   // 8. Restore safe KaTeX / table HTML tokens
-  content = content.replace(/@@CGASAFETOKEN(\d+)@@/g, (_, idx) => safeTokens[Number(idx)] ?? '');
+  content = content.replace(tokenRegex, (_, idx) => safeTokens[Number(idx)] ?? '');
 
   return content;
 }

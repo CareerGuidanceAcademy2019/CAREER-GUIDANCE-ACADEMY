@@ -115,23 +115,13 @@ export async function requireActiveSession(req?: Request): Promise<{
   let role = 'student';
   try {
     const profile = await getCachedProfileStatus(user.id);
-
-    if (profile) {
-      if (profile.status && profile.status !== 'Active') return null;
-      role = profile.role || 'student';
-    } else if (
-      user.email === 'angatsaha825@gmail.com' ||
-      user.email === 'careerguidanceacademy2019@gmail.com'
-    ) {
-      role = 'admin';
+    if (!profile || (profile.status && profile.status !== 'Active')) {
+      return null;
     }
+    role = profile.role || 'student';
   } catch {
-    if (
-      user.email === 'angatsaha825@gmail.com' ||
-      user.email === 'careerguidanceacademy2019@gmail.com'
-    ) {
-      role = 'admin';
-    }
+    // Fail-closed if profile status cannot be verified
+    return null;
   }
 
   return { userId: user.id, role, user, supabase };
@@ -157,12 +147,6 @@ export async function requireAdmin(req?: Request): Promise<string | null> {
             ) {
               return userData.user.id;
             }
-            if (
-              userData.user.email === 'angatsaha825@gmail.com' ||
-              userData.user.email === 'careerguidanceacademy2019@gmail.com'
-            ) {
-              return userData.user.id;
-            }
           }
         } catch {}
       }
@@ -173,12 +157,6 @@ export async function requireAdmin(req?: Request): Promise<string | null> {
   try {
     const session = await requireActiveSession();
     if (session && (session.role === 'admin' || session.role === 'ADMIN')) return session.userId;
-    if (
-      session?.user?.email === 'angatsaha825@gmail.com' ||
-      session?.user?.email === 'careerguidanceacademy2019@gmail.com'
-    ) {
-      return session.userId;
-    }
   } catch {}
 
   return null;

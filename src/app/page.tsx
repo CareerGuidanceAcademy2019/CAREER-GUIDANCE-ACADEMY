@@ -613,7 +613,7 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* ==================== 2B. DAILY CURRENT AFFAIR QUIZZES HIGHLIGHT BANNER ==================== */}
+        {/* ==================== 2B. DAILY CURRENT AFFAIRS & FREE MOCK TEST BANNER ==================== */}
         <section className="bg-gradient-to-r from-[#0a0e2a] via-[#1e3a8a] to-[#0a0e2a] border-b-2 border-amber-400 py-5">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="text-center sm:text-left space-y-1">
@@ -625,15 +625,15 @@ export default function HomePage() {
                 <ArrowRight className="w-4 h-4 shrink-0" />
               </Link>
               <p className="text-xs sm:text-sm text-amber-100 font-semibold line-clamp-1">
-                Practice daily updated Tripura, National &amp; International Current Affairs MCQs posted by C.G.A faculty.
+                Practice daily Current Affairs MCQs or try a live-timer Free Mock Test prepared by C.G.A faculty.
               </p>
             </div>
 
             <Link
-              href="/daily-current-affairs"
+              href={session ? '/student/free-mock-tests' : '/login?next=%2Fstudent%2Ffree-mock-tests'}
               className="px-5 py-2.5 bg-[#ea580c] hover:bg-orange-600 text-white font-black text-xs sm:text-sm shadow-md inline-flex items-center gap-1.5 shrink-0 transition-all"
             >
-              <span>Open Daily Current Affair MCQs</span>
+              <span>Attempt Free Mock Test</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

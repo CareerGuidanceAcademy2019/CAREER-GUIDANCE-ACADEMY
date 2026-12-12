@@ -8,7 +8,7 @@ import { checkRateLimit, createRateLimitResponse, getClientIp, RATE_LIMIT_RULES 
  * Fields: Receipt No, Date, Student Code, Student Name, Student Phone, Item Type, Item Title, UTR, Amount Expected, Amount Received, Payment Channel, Payment Method, Approved By, Approved At.
  */
 export async function GET(request: Request) {
-  const adminId = await requireAdmin();
+  const adminId = await requireAdmin(request);
   if (!adminId) {
     return NextResponse.json({ error: 'Unauthorized: Admin access required.' }, { status: 403 });
   }
@@ -124,7 +124,12 @@ export async function GET(request: Request) {
 
     const escapeCsv = (str: unknown) => {
       if (str === null || str === undefined) return '""';
-      const s = String(str).replace(/"/g, '""');
+      let s = String(str);
+      // Neutralize spreadsheet formula injection (CSV/DDE injection)
+      if (/^[\s]*[=+\-@\t\r]/.test(s)) {
+        s = `'${s}`;
+      }
+      s = s.replace(/"/g, '""');
       return `"${s}"`;
     };
 

@@ -49,7 +49,7 @@ interface CgaContextType {
   toasts: ToastNotice[];
   showToast: (title: string, message?: string, type?: 'success' | 'error' | 'info') => void;
   dismissToast: (id: string) => void;
-  refresh: (force?: boolean) => Promise<void>;
+  refresh: (force?: boolean, catalogVersionHint?: string) => Promise<void>;
 
   // Site-wide Single-Submission & Loading Gate
   isGlobalLoading: boolean;
@@ -263,9 +263,9 @@ export function CgaProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refresh = useCallback(
-    async (force = false) => {
+    async (force = false, catalogVersionHint?: string) => {
       try {
-        setDb(await cgaService.loadDatabase(sessionRef.current, force));
+        setDb(await cgaService.loadDatabase(sessionRef.current, force, catalogVersionHint));
       } catch {
         showToast('Could not load data', 'Please check your connection and reload the page.', 'error');
       } finally {
@@ -357,6 +357,73 @@ export function CgaProvider({ children }: { children: React.ReactNode }) {
       sub.subscription.unsubscribe();
     };
   }, [applySession, refresh]);
+
+  // Automatic background sync: checks lightweight Edge-cached /api/public/version (~140 bytes)
+  // on tab focus/visibility and every 60s when visible; auto-refreshes whenever any catalog change occurs.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let lastSeenVersion = '';
+    let lastCheckedAt = 0;
+    let isChecking = false;
+
+    const checkAndAutoSync = async (forceCheck = false) => {
+      if (isChecking || document.hidden) return;
+      const now = Date.now();
+      if (!forceCheck && now - lastCheckedAt < 20_000) return;
+      isChecking = true;
+      lastCheckedAt = now;
+      try {
+        const res = await fetch('/api/public/version');
+        if (!res.ok) return;
+        const json = await res.json().catch(() => null);
+        const serverV = typeof json?.v === 'string' ? json.v : '';
+        if (!serverV) return;
+
+        if (!lastSeenVersion) {
+          lastSeenVersion = serverV;
+          return;
+        }
+        if (serverV !== lastSeenVersion) {
+          lastSeenVersion = serverV;
+          // Small random jitter (0-6s) + shared ?v= version stamp ensures all concurrent students
+          // hit the same Vercel Edge CDN cache entry instead of stampeding Supabase.
+          const jitterMs = Math.floor(Math.random() * 6000);
+          setTimeout(() => {
+            void refresh(true, serverV);
+          }, jitterMs);
+        }
+      } catch {
+        // Ignore transient network hiccups
+      } finally {
+        isChecking = false;
+      }
+    };
+
+    const initialTimer = setTimeout(() => {
+      void checkAndAutoSync(true);
+    }, 3000);
+
+    const intervalId = setInterval(() => {
+      void checkAndAutoSync(false);
+    }, 60_000);
+
+    const handleVisible = () => {
+      if (!document.hidden) void checkAndAutoSync(false);
+    };
+    const handleFocus = () => {
+      void checkAndAutoSync(false);
+    };
+
+    document.addEventListener('visibilitychange', handleVisible);
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisible);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [refresh]);
 
   /** Run a mutation, toast on failure/success, then reload server state. */
   const run = useCallback(

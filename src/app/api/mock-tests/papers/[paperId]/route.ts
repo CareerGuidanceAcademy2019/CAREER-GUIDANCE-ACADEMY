@@ -1,3 +1,4 @@
+import { isAdminRole } from '@/lib/mockTestAccess';
 import { NextResponse } from 'next/server';
 import { createServerSupabase, createAdminSupabase, requireActiveSession } from '@/lib/supabase/server';
 import { watermarkPdf } from '@/lib/pdfWatermark';
@@ -43,7 +44,7 @@ export async function GET(
       return NextResponse.json({ error: 'Missing paperId' }, { status: 400 });
     }
 
-    const active = await requireActiveSession();
+    const active = await requireActiveSession(request);
     if (!active) {
       return NextResponse.json({ error: 'Unauthorized or session revoked on another device.' }, { status: 401 });
     }
@@ -68,11 +69,7 @@ export async function GET(
       .eq('id', user.id)
       .single();
 
-    const isAdmin =
-      profile?.role === 'admin' ||
-      profile?.role === 'ADMIN' ||
-      user.email === 'angatsaha825@gmail.com' ||
-      user.email === 'careerguidanceacademy2019@gmail.com';
+    const isAdmin = isAdminRole(profile?.role);
 
     // 2. Fetch paper record
     const { data: paper, error: paperErr } = await supabaseAdmin

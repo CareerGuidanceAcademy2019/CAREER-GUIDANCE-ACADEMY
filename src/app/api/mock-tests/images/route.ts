@@ -1,6 +1,33 @@
 import { NextResponse } from 'next/server';
-import { createServerSupabase, createAdminSupabase, requireAdmin } from '@/lib/supabase/server';
+import { createAdminSupabase, requireActiveSession } from '@/lib/supabase/server';
 import { checkRateLimit, createRateLimitResponse, getClientIp, RATE_LIMIT_RULES } from '@/lib/rateLimit';
+import { isAdminRole, verifyStudentTestEnrollment } from '@/lib/mockTestAccess';
+
+const SIGNED_URL_TTL_SECONDS = 900; // 15 minutes
+const TEST_META_CACHE_TTL_MS = 60_000;
+const testMetaCache = new Map<string, { data: any; expiresAt: number }>();
+
+async function getMockTestMeta(supabaseAdmin: ReturnType<typeof createAdminSupabase>, testId: string) {
+  const now = Date.now();
+  const cached = testMetaCache.get(testId);
+  if (cached && now < cached.expiresAt) {
+    return { data: cached.data, error: null };
+  }
+  const { data, error } = await supabaseAdmin
+    .from('mock_tests')
+    .select('id, series_id, course_id, status, window_start, window_end, show_solutions')
+    .eq('id', testId)
+    .maybeSingle();
+  if (!error && data) {
+    if (testMetaCache.size > 500) {
+      for (const [k, v] of testMetaCache.entries()) {
+        if (now >= v.expiresAt) testMetaCache.delete(k);
+      }
+    }
+    testMetaCache.set(testId, { data, expiresAt: now + TEST_META_CACHE_TTL_MS });
+  }
+  return { data, error };
+}
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -17,16 +44,22 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Invalid path format.' }, { status: 400 });
   }
 
-  const supabaseServer = await createServerSupabase();
+  // Single auth verification (eliminates double getUser() + per-image is_current_session_active RPC)
+  const active = await requireActiveSession(request);
+  if (!active) {
+    return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
+  }
+
+  const { user: studentUser, role } = active;
   const supabaseAdmin = createAdminSupabase();
 
-  // 1. Check if caller is Admin
-  const adminId = await requireAdmin();
-  if (adminId) {
-    // Admin has full preview / management access
+  const isAdminUser = isAdminRole(role);
+
+  // 1. Admin has full preview / management access
+  if (isAdminUser) {
     const { data: signed, error: signErr } = await supabaseAdmin.storage
       .from('mock-question-images')
-      .createSignedUrl(path, 120);
+      .createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
 
     if (signErr || !signed?.signedUrl) {
       return NextResponse.json({ error: 'Failed to sign image URL.' }, { status: 404 });
@@ -34,20 +67,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       url: signed.signedUrl,
-      expiresIn: 120,
+      expiresIn: SIGNED_URL_TTL_SECONDS,
     });
-  }
-
-  // 2. Student Verification
-  const { data: authData } = await supabaseServer.auth.getUser();
-  const studentUser = authData.user;
-  if (!studentUser) {
-    return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
-  }
-
-  const { data: isActive } = await supabaseServer.rpc('is_current_session_active');
-  if (isActive === false) {
-    return NextResponse.json({ error: 'Session superseded on another device. Please sign in again.' }, { status: 401 });
   }
 
   const ip = getClientIp(request);
@@ -60,141 +81,15 @@ export async function GET(request: Request) {
     return createRateLimitResponse(rateRes);
   }
 
-  // Gate 1: Fetch the test details
-  const { data: test, error: testErr } = await supabaseAdmin
-    .from('mock_tests')
-    .select('id, series_id, course_id, status, window_start, window_end, show_solutions, questions')
-    .eq('id', testId)
-    .maybeSingle();
+  // Gate 1: Fetch lightweight test metadata (cached 60s, excludes heavy `questions` JSONB)
+  const { data: test, error: testErr } = await getMockTestMeta(supabaseAdmin, testId);
 
   if (testErr || !test) {
     return NextResponse.json({ error: 'Mock test not found.' }, { status: 404 });
   }
 
-  // Gate 2: Enrolled in series, mapped course, course bundle, or verified payment (with expiry check)
-  const SERIES_TO_COURSES_MAP: Record<string, string[]> = {
-    'series-ttet-paper1': ['crs-tet-1-online', 'crs-tet-1-offline', 'crs-tet-1', 'series-ttet-paper1'],
-    'series-ttet-paper2-sci': ['crs-tet-2-sci-online', 'crs-tet-2-sci-offline', 'crs-tet-2-sci', 'series-ttet-paper2-sci'],
-    'series-ttet-paper2-soc': [
-      'crs-tet-2-sst-online',
-      'crs-tet-2-sst-offline',
-      'crs-tet-2-arts-online',
-      'crs-tet-2-arts-offline',
-      'crs-tet-2-arts',
-      'crs-tet-2-soc',
-      'crs-tet-2-sst',
-      'series-ttet-paper2-soc',
-    ],
-    'series-stgt-soc': ['crs-stgt-sst-online', 'crs-stgt-sst-offline', 'crs-stgt-sst', 'series-stgt-soc'],
-    'series-stgt-pure-sci': ['crs-stgt-pure-sci-online', 'crs-stgt-pure-sci-offline', 'crs-stgt-pure-sci', 'series-stgt-pure-sci'],
-    'series-stgt-bio-sci': ['crs-stgt-bio-sci-online', 'crs-stgt-bio-sci-offline', 'crs-stgt-bio-sci', 'series-stgt-bio-sci'],
-    'series-tpsc-combined': [
-      'crs-tpsc-combined-online',
-      'crs-tpsc-combined-offline',
-      'crs-tpsc-combined',
-      'crs-jrbt-online',
-      'crs-jrbt-offline',
-      'crs-jrbt',
-      'series-tpsc-combined',
-    ],
-    'series-tcs-tps': ['crs-tcs-tps-online', 'crs-tcs-tps-offline', 'crs-tcs-tps', 'series-tcs-tps'],
-    'series-banking-ssc': ['crs-banking-online', 'crs-banking-offline', 'crs-banking', 'series-banking-ssc'],
-    'series-school-foundation': ['crs-school-7', 'crs-school-8', 'crs-school-9', 'crs-school-10', 'series-school-foundation'],
-  };
-
-  let isEnrolled =
-    studentUser.email === 'angatsaha825@gmail.com' ||
-    studentUser.email === 'careerguidanceacademy2019@gmail.com';
-
-  const targetSeriesKey = String(test.series_id || test.course_id || '');
-  const allowedKeys = new Set<string>(
-    (SERIES_TO_COURSES_MAP[targetSeriesKey] || [test.series_id, test.course_id].filter(Boolean)).map((k) =>
-      String(k).toLowerCase()
-    )
-  );
-  if (test.series_id) allowedKeys.add(String(test.series_id).toLowerCase());
-  if (test.course_id) allowedKeys.add(String(test.course_id).toLowerCase());
-
-  if (!isEnrolled) {
-    const nowMs = Date.now();
-    const [{ data: seriesEnrs }, { data: courseEnrs }, { data: verifiedPayments }] = await Promise.all([
-      supabaseAdmin.from('series_enrollments').select('series_id, access_valid_until').eq('student_id', studentUser.id),
-      supabaseAdmin.from('enrollments').select('course_id, access_valid_until').eq('student_id', studentUser.id),
-      supabaseAdmin
-        .from('fee_payments')
-        .select('item_id, course_id, status')
-        .eq('student_id', studentUser.id)
-        .in('status', ['Verified', 'Paid', 'Approved']),
-    ]);
-
-    const activeCourseIds = new Set<string>();
-
-    for (const se of seriesEnrs || []) {
-      if (!se.access_valid_until || new Date(se.access_valid_until).getTime() >= nowMs) {
-        if (se.series_id && allowedKeys.has(se.series_id.toLowerCase())) {
-          isEnrolled = true;
-          break;
-        }
-      }
-    }
-
-    if (!isEnrolled) {
-      for (const ce of courseEnrs || []) {
-        if (!ce.access_valid_until || new Date(ce.access_valid_until).getTime() >= nowMs) {
-          if (ce.course_id) {
-            activeCourseIds.add(ce.course_id);
-            if (allowedKeys.has(ce.course_id.toLowerCase())) {
-              isEnrolled = true;
-              break;
-            }
-          }
-        }
-      }
-    }
-
-    if (!isEnrolled) {
-      for (const vp of verifiedPayments || []) {
-        const itemKey = (vp.item_id || '').toLowerCase();
-        const courseKey = (vp.course_id || '').toLowerCase();
-        if (vp.course_id) activeCourseIds.add(vp.course_id);
-        if (vp.item_id) activeCourseIds.add(vp.item_id);
-        if ((itemKey && allowedKeys.has(itemKey)) || (courseKey && allowedKeys.has(courseKey))) {
-          isEnrolled = true;
-          break;
-        }
-      }
-    }
-
-    if (!isEnrolled && activeCourseIds.size > 0) {
-      const { data: bundledCourses } = await supabaseAdmin
-        .from('courses')
-        .select('id, bundled_test_ids')
-        .in('id', Array.from(activeCourseIds));
-      for (const bc of bundledCourses || []) {
-        const bTests: string[] = Array.isArray(bc.bundled_test_ids) ? bc.bundled_test_ids : [];
-        if (
-          bTests.includes(testId) ||
-          (test.series_id && bTests.includes(test.series_id)) ||
-          bTests.some((s) => allowedKeys.has(String(s).toLowerCase()))
-        ) {
-          isEnrolled = true;
-          break;
-        }
-      }
-    }
-  }
-
-  // Fallback: Check if student has an existing mock attempt or test attempt
-  if (!isEnrolled) {
-    const { data: anyAttempt } = await supabaseAdmin
-      .from('mock_attempts')
-      .select('id')
-      .eq('test_id', testId)
-      .eq('student_id', studentUser.id)
-      .maybeSingle();
-    if (anyAttempt) isEnrolled = true;
-  }
-
+  // Gate 2: Authoritative enrollment check (no unenrolled attempt fallback)
+  const isEnrolled = await verifyStudentTestEnrollment(supabaseAdmin, studentUser.id, test);
   if (!isEnrolled) {
     return NextResponse.json({ error: 'Access forbidden. You are not enrolled in this mock test package.' }, { status: 403 });
   }
@@ -217,20 +112,37 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Access denied: Test window has expired.' }, { status: 403 });
   }
 
-  // Gate 4: Student attempt state (Explanations require submission; questions/diagrams are open during test)
-  const { data: attempt } = await supabaseAdmin
-    .from('mock_attempts')
-    .select('id, started_at, submitted_at')
-    .eq('test_id', testId)
-    .eq('student_id', studentUser.id)
-    .order('started_at', { ascending: false })
+  // Gate 4: Authoritatively detect explanation images (never trust client `type=question` to bypass lock)
+  const { data: keyExplanationMatch } = await supabaseAdmin
+    .from('mock_question_keys')
+    .select('question_id')
+    .eq('explanation_image_path', path)
     .limit(1)
     .maybeSingle();
 
-  if (type === 'explanation') {
+  const isExplanationAsset =
+    type === 'explanation' ||
+    Boolean(keyExplanationMatch) ||
+    /(^|\/|_)explanation/i.test(path);
+
+  if (isExplanationAsset) {
+    const { data: attempt } = await supabaseAdmin
+      .from('mock_attempts')
+      .select('id, started_at, submitted_at')
+      .eq('test_id', testId)
+      .eq('student_id', studentUser.id)
+      .not('submitted_at', 'is', null)
+      .order('submitted_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
     // Explanation images: served ONLY when test is submitted and solutions are allowed
     if (!attempt || !attempt.submitted_at) {
       return NextResponse.json({ error: 'Access denied: You must submit the exam before viewing explanations.' }, { status: 403 });
+    }
+
+    if (test.show_solutions === 'never') {
+      return NextResponse.json({ error: 'Access denied: Solutions are disabled for this test.' }, { status: 403 });
     }
 
     if (test.show_solutions === 'after_window') {
@@ -240,11 +152,10 @@ export async function GET(request: Request) {
     }
   }
 
-  // Gate 5: Confirm image belongs to this test
+  // Gate 5: Confirm image belongs to this exact test (strict path-segment check, not substring match)
   let belongsToTest = false;
 
-  // Path prefix check: all diagrams uploaded for this test reside under `${testId}/...`
-  if (path.startsWith(testId + '/') || path.includes(`/${testId}/`) || path.includes(testId)) {
+  if (path.startsWith(`${testId}/`) || path.includes(`/${testId}/`)) {
     belongsToTest = true;
   }
 
@@ -259,21 +170,30 @@ export async function GET(request: Request) {
     if (groupMatch) belongsToTest = true;
   }
 
-  if (!belongsToTest && Array.isArray(test.questions)) {
-    for (const q of test.questions) {
-      if (q && (q.imagePath === path || q.image_path === path || q.passageImagePath === path)) {
-        belongsToTest = true;
-        break;
-      }
-      if (Array.isArray(q?.options)) {
-        for (const opt of q.options) {
-          if (typeof opt === 'object' && opt !== null && (opt.image_path === path || opt.imagePath === path)) {
-            belongsToTest = true;
-            break;
+  if (!belongsToTest) {
+    // Fallback only for legacy non-prefixed paths: fetch questions JSONB on demand
+    const { data: legacyTest } = await supabaseAdmin
+      .from('mock_tests')
+      .select('questions')
+      .eq('id', testId)
+      .maybeSingle();
+
+    if (Array.isArray(legacyTest?.questions)) {
+      for (const q of legacyTest.questions) {
+        if (q && (q.imagePath === path || q.image_path === path || q.passageImagePath === path)) {
+          belongsToTest = true;
+          break;
+        }
+        if (Array.isArray(q?.options)) {
+          for (const opt of q.options) {
+            if (typeof opt === 'object' && opt !== null && (opt.image_path === path || opt.imagePath === path)) {
+              belongsToTest = true;
+              break;
+            }
           }
         }
+        if (belongsToTest) break;
       }
-      if (belongsToTest) break;
     }
   }
 
@@ -326,10 +246,10 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Access denied: Image does not belong to this test.' }, { status: 403 });
   }
 
-  // All gates passed! Generate short-lived signed URL (90 seconds)
+  // All gates passed! Generate 15-minute signed URL (cached client-side to avoid re-fetching when navigating questions)
   const { data: signed, error: signErr } = await supabaseAdmin.storage
     .from('mock-question-images')
-    .createSignedUrl(path, 90);
+    .createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
 
   if (signErr || !signed?.signedUrl) {
     return NextResponse.json({ error: 'Failed to generate signed URL.' }, { status: 500 });
@@ -337,6 +257,6 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     url: signed.signedUrl,
-    expiresIn: 90,
+    expiresIn: SIGNED_URL_TTL_SECONDS,
   });
 }

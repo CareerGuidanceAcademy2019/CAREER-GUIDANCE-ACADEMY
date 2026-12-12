@@ -29,6 +29,12 @@ export async function POST(request: Request) {
     const cleanEmail = email.trim().toLowerCase();
     const cleanOtp = String(otp || '').replace(/\D/g, '').trim();
 
+    // Per-email OTP brute-force protection
+    const emailRateRes = await checkRateLimit(`signup_otp_email_${cleanEmail}`, 10, 900);
+    if (!emailRateRes.allowed) {
+      return createRateLimitResponse(emailRateRes);
+    }
+
     if (!cleanOtp || cleanOtp.length < 6) {
       return NextResponse.json(
         { error: 'Please enter the 6-digit confirmation OTP code sent to your email.' },
@@ -36,11 +42,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://craicxwqaygdydtdaxtw.supabase.co';
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseAnonKey =
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-      'sb_publishable_jXl_a3vn0Q7rEa6ADqzuzg_iBxBEX5c';
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+    if (!supabaseUrl || !supabaseAnonKey) {
+      return NextResponse.json({ error: 'Authentication service is not configured.' }, { status: 500 });
+    }
 
     const supabase = createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
@@ -69,38 +78,6 @@ export async function POST(request: Request) {
     }
 
     if (verifyError || !verifyData?.user) {
-      // Check if user already confirmed via email link (using indexed profiles lookup + getUserById instead of 50-user listUsers page)
-      try {
-        const admin = createAdminSupabase();
-        const { data: profileRow } = await admin
-          .from('profiles')
-          .select('id')
-          .eq('email', cleanEmail)
-          .maybeSingle();
-
-        let foundUser: any = null;
-        if (profileRow?.id) {
-          const { data: uRes } = await admin.auth.admin.getUserById(profileRow.id);
-          foundUser = uRes?.user ?? null;
-        }
-        if (!foundUser) {
-          const { data: userData } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-          foundUser = userData?.users?.find((u) => u.email?.toLowerCase() === cleanEmail);
-        }
-
-        if (foundUser && foundUser.email_confirmed_at) {
-          await admin
-            .from('profiles')
-            .update({ status: 'Active' })
-            .eq('id', foundUser.id);
-          return NextResponse.json({
-            success: true,
-            message: 'Email is already confirmed! You can now log in.',
-            userId: foundUser.id,
-          });
-        }
-      } catch {}
-
       const msg = verifyError?.message || '';
       return NextResponse.json(
         {
@@ -113,13 +90,14 @@ export async function POST(request: Request) {
       );
     }
 
-    // Ensure profile status is Active and user is confirmed
+    // Activate profile ONLY if it was awaiting email confirmation (never unban Suspended or Pending Approval accounts)
     try {
       const admin = createAdminSupabase();
       await admin
         .from('profiles')
         .update({ status: 'Active' })
-        .eq('id', verifyData.user.id);
+        .eq('id', verifyData.user.id)
+        .in('status', ['Pending', 'Unconfirmed']);
       await admin.auth.admin.updateUserById(verifyData.user.id, {
         email_confirm: true,
       });

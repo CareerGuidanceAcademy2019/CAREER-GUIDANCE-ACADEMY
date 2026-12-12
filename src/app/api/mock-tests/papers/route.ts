@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createAdminSupabase, requireActiveSession } from '@/lib/supabase/server';
+import { isAdminRole } from '@/lib/mockTestAccess';
 
 export async function GET(request: Request) {
   try {
@@ -7,12 +8,8 @@ export async function GET(request: Request) {
     if (!active) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const { role, user } = active;
-    const isAdmin =
-      role === 'admin' ||
-      role === 'ADMIN' ||
-      user?.email === 'angatsaha825@gmail.com' ||
-      user?.email === 'careerguidanceacademy2019@gmail.com';
+    const { role } = active;
+    const isAdmin = isAdminRole(role);
 
     const { searchParams } = new URL(request.url);
     const seriesId = searchParams.get('seriesId');

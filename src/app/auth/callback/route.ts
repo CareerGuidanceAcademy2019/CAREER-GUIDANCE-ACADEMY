@@ -16,10 +16,24 @@ export async function GET(request: Request) {
     return NextResponse.redirect(`${origin}/login?error=${encodeURIComponent(errorParam)}`);
   }
 
+  // Open-redirect safe destination validator (only relative single-slash paths without scheme/userinfo)
+  const safeNext = (target: string | null, fallback: string) => {
+    if (
+      target &&
+      target.startsWith('/') &&
+      !target.startsWith('//') &&
+      !target.startsWith('/\\') &&
+      !target.includes(':') &&
+      !target.includes('@')
+    ) {
+      return target;
+    }
+    return fallback;
+  };
+
   // Determine intelligent target redirection
-  const targetNext =
-    nextParam ||
-    (type === 'recovery' ? '/reset-password' : '/login?confirmed=true');
+  const defaultTarget = type === 'recovery' ? '/reset-password' : '/login?confirmed=true';
+  const targetNext = safeNext(nextParam, defaultTarget);
 
   const cookieStore = await cookies();
   const supabase = createServerClient(
@@ -45,12 +59,13 @@ export async function GET(request: Request) {
   if (code) {
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error && data.session?.user) {
-      // Activate profile if it was pending confirmation
+      // Activate profile ONLY if it was awaiting email confirmation (never unban Suspended accounts)
       try {
         await supabase
           .from('profiles')
           .update({ status: 'Active' })
-          .eq('id', data.session.user.id);
+          .eq('id', data.session.user.id)
+          .in('status', ['Pending', 'Unconfirmed']);
       } catch {}
 
       return NextResponse.redirect(`${origin}${targetNext}`);
@@ -68,7 +83,8 @@ export async function GET(request: Request) {
         await supabase
           .from('profiles')
           .update({ status: 'Active' })
-          .eq('id', data.user.id);
+          .eq('id', data.user.id)
+          .in('status', ['Pending', 'Unconfirmed']);
       } catch {}
 
       return NextResponse.redirect(`${origin}${targetNext}`);

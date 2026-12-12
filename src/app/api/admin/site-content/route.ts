@@ -4,7 +4,15 @@ import { checkRateLimit, createRateLimitResponse, getClientIp, RATE_LIMIT_RULES 
 import { MAX_CAMPUS_IMAGES } from '@/lib/imageCompressor';
 import { uploadDataUrlToMedia, deleteMediaByPublicUrl, isRasterDataUrl } from '@/lib/mediaStorage';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const adminId = await requireAdmin(request);
+  if (!adminId) {
+    return NextResponse.json(
+      { error: 'Unauthorized. Administrator access required.' },
+      { status: 403 }
+    );
+  }
+
   try {
     const adminSupabase = createAdminSupabase();
     const { data, error } = await adminSupabase
@@ -16,7 +24,10 @@ export async function GET() {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
-    return NextResponse.json({ success: true, content: data?.content ?? null });
+    return NextResponse.json(
+      { success: true, content: data?.content ?? null },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Failed to retrieve site content';
     return NextResponse.json({ error: msg }, { status: 500 });

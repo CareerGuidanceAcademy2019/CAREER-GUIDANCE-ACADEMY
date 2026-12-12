@@ -2,6 +2,44 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 export const MEDIA_BUCKET = 'media';
 const MEDIA_PUBLIC_PREFIX = `/storage/v1/object/public/${MEDIA_BUCKET}/`;
+const EDGE_MEDIA_PREFIX = `/api/${MEDIA_BUCKET}/`;
+
+/**
+ * Converts a direct Supabase public `media` bucket URL into our Vercel Edge-cached
+ * proxy path (`/api/media/...`) so repeat views consume 0 bytes of Supabase egress.
+ */
+export function toEdgeMediaUrl(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  const idx = trimmed.indexOf(MEDIA_PUBLIC_PREFIX);
+  if (idx !== -1) {
+    const rawPath = trimmed.slice(idx + MEDIA_PUBLIC_PREFIX.length).split('?')[0];
+    if (rawPath) return `${EDGE_MEDIA_PREFIX}${rawPath}`;
+  }
+  return trimmed;
+}
+
+/**
+ * Recursively rewrites any Supabase public `media` bucket URLs inside an object/array
+ * to `/api/media/...` so existing DB records automatically benefit from Edge CDN caching.
+ */
+export function rewriteMediaUrlsDeep<T>(value: T): T {
+  if (typeof value === 'string') {
+    return (value.includes(MEDIA_PUBLIC_PREFIX) ? toEdgeMediaUrl(value) : value) as unknown as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => rewriteMediaUrlsDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = rewriteMediaUrlsDeep(v);
+    }
+    return out as T;
+  }
+  return value;
+}
 
 const MIME_TO_EXT: Record<string, string> = {
   'image/webp': 'webp',
@@ -64,20 +102,27 @@ export async function uploadDataUrlToMedia(
     throw new Error(`Failed to upload image to media bucket (${objectPath}): ${error.message}`);
   }
 
-  const { data } = adminSupabase.storage.from(MEDIA_BUCKET).getPublicUrl(objectPath);
-  return data.publicUrl;
+  return `${EDGE_MEDIA_PREFIX}${objectPath}`;
 }
 
 /**
- * Deletes an object from the `media` bucket if the URL points to it.
+ * Deletes an object from the `media` bucket if the URL points to it
+ * (supports both legacy direct Supabase URLs and `/api/media/...` proxy paths).
  */
 export async function deleteMediaByPublicUrl(
   adminSupabase: SupabaseClient,
   url: unknown
 ): Promise<void> {
-  if (typeof url !== 'string' || !url.includes(MEDIA_PUBLIC_PREFIX)) return;
-  const idx = url.indexOf(MEDIA_PUBLIC_PREFIX);
-  const rawPath = url.slice(idx + MEDIA_PUBLIC_PREFIX.length).split('?')[0];
+  if (typeof url !== 'string') return;
+  let rawPath = '';
+  const pubIdx = url.indexOf(MEDIA_PUBLIC_PREFIX);
+  if (pubIdx !== -1) {
+    rawPath = url.slice(pubIdx + MEDIA_PUBLIC_PREFIX.length).split('?')[0];
+  } else if (url.startsWith(EDGE_MEDIA_PREFIX)) {
+    rawPath = url.slice(EDGE_MEDIA_PREFIX.length).split('?')[0];
+  } else {
+    return;
+  }
   if (!rawPath) return;
   await adminSupabase.storage.from(MEDIA_BUCKET).remove([decodeURIComponent(rawPath)]).catch(() => null);
 }

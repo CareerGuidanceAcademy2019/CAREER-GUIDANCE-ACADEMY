@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import { createServerSupabase, createAdminSupabase, requireActiveSession } from '@/lib/supabase/server';
 import { checkRateLimit, createRateLimitResponse, getClientIp, RATE_LIMIT_RULES } from '@/lib/rateLimit';
 import { INITIAL_SEED_DATA, MockQuestionOption, getOptionText } from '@/data/initialSeedData';
+import { checkTestWindow, isAdminRole, isTestPublished } from '@/lib/mockTestAccess';
+import { isFreeMockTest } from '@/lib/freeMockTest';
+
+// Track attempts that already received a one-time disconnect recovery grace extension
+const graceGrantedAttemptIds = new Set<string>();
 
 // Normalized course and series mappings for strict access isolation
 const TET_P1_KEYS = new Set([
@@ -199,11 +204,7 @@ export async function POST(request: Request) {
 
     // Authoritative Server-side Verification & Question Retrieval via Admin Client
     const admin = createAdminSupabase();
-    const isAdmin =
-      role === 'admin' ||
-      role === 'ADMIN' ||
-      user.email === 'angatsaha825@gmail.com' ||
-      user.email === 'careerguidanceacademy2019@gmail.com';
+    const isAdmin = isAdminRole(role);
 
     // Retrieve test record
     const { data: dbTest } = await admin
@@ -220,11 +221,22 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Test not found or no longer available.' }, { status: 404 });
     }
 
-    // Check test live status (Admins can preview any status)
-    const status = (testRecord.status || '').toLowerCase();
-    const isLive = status === 'published' || status === 'launched' || status === 'ready';
+    // Check test live status, free-mock isolation & exam window (Admins can preview any status/window)
+    if (!isAdmin && isFreeMockTest(testRecord as any)) {
+      return NextResponse.json(
+        { error: 'Please attempt Free Mock Tests from the Free Mock Tests portal.' },
+        { status: 403 }
+      );
+    }
+    const isLive = isTestPublished(testRecord.status);
     if (!isAdmin && !isLive) {
       return NextResponse.json({ error: 'This mock test is currently unpublished or not yet launched live by administrators.' }, { status: 403 });
+    }
+    if (!isAdmin) {
+      const win = checkTestWindow(testRecord as any, 0);
+      if (!win.open) {
+        return NextResponse.json({ error: win.reason || 'Test window is currently closed.' }, { status: 403 });
+      }
     }
 
     // 2.5 Multi-Attempt Enforcement: Limit to configured attempts_allowed
@@ -491,10 +503,11 @@ export async function POST(request: Request) {
     let startedAt = serverNowIso;
     let savedAnswers: Record<string, number> = {};
     if (!isAdmin) {
-      // Look for an existing in-progress (unsubmitted) attempt
-      const { data: inProgressAtt } = await admin
+      // Look for an existing in-progress (unsubmitted) attempt (grace_used column optional until migration 0028 runs)
+      let inProgressAtt: any = null;
+      const withGraceRes = await admin
         .from('mock_attempts')
-        .select('id, started_at, submitted_at, answers, attempt_number')
+        .select('id, started_at, submitted_at, answers, attempt_number, grace_used')
         .eq('test_id', testId)
         .eq('student_id', user.id)
         .is('submitted_at', null)
@@ -502,28 +515,60 @@ export async function POST(request: Request) {
         .limit(1)
         .maybeSingle();
 
+      if (withGraceRes.error && /grace_used/i.test(withGraceRes.error.message || '')) {
+        const fallbackRes = await admin
+          .from('mock_attempts')
+          .select('id, started_at, submitted_at, answers, attempt_number')
+          .eq('test_id', testId)
+          .eq('student_id', user.id)
+          .is('submitted_at', null)
+          .order('started_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        inProgressAtt = fallbackRes.data;
+      } else {
+        inProgressAtt = withGraceRes.data;
+      }
+
       if (inProgressAtt) {
         savedAnswers = (inProgressAtt.answers as Record<string, number>) || {};
         const hasSavedAnswers = Object.keys(savedAnswers).length > 0;
+        const alreadyUsedGrace = Boolean(inProgressAtt.grace_used) || graceGrantedAttemptIds.has(inProgressAtt.id);
         const prevStartMs = inProgressAtt.started_at ? new Date(inProgressAtt.started_at).getTime() : serverNowDate.getTime();
         const elapsedSecs = Math.max(0, Math.floor((serverNowDate.getTime() - prevStartMs) / 1000));
         const remainingSecs = durationSeconds - elapsedSecs;
 
-        if (!hasSavedAnswers && elapsedSecs > 60) {
-          // Student was disconnected earlier with 0 saved answers: reset started_at so they get the full duration!
+        const persistGraceStart = async (newStartIso: string) => {
+          const upd = await admin
+            .from('mock_attempts')
+            .update({ started_at: newStartIso, grace_used: true })
+            .eq('id', inProgressAtt.id);
+          if (upd.error && /grace_used/i.test(upd.error.message || '')) {
+            await admin
+              .from('mock_attempts')
+              .update({ started_at: newStartIso })
+              .eq('id', inProgressAtt.id);
+          }
+        };
+
+        if (!hasSavedAnswers && elapsedSecs > 60 && elapsedSecs <= 600 && !alreadyUsedGrace) {
+          // One-time recovery if student disconnected within first 10 mins with 0 saved answers
+          if (graceGrantedAttemptIds.size > 5000) graceGrantedAttemptIds.clear();
+          graceGrantedAttemptIds.add(inProgressAtt.id);
           startedAt = serverNowIso;
-          await admin
-            .from('mock_attempts')
-            .update({ started_at: startedAt })
-            .eq('id', inProgressAtt.id);
-        } else if (hasSavedAnswers && remainingSecs < 600) {
-          // Student had saved answers and was kicked out/disconnected: grant a 10-minute resume window so they don't auto-submit at 0s
-          const graceSeconds = Math.min(durationSeconds, 600);
+          await persistGraceStart(startedAt);
+        } else if (
+          hasSavedAnswers &&
+          remainingSecs < 300 &&
+          remainingSecs > -120 &&
+          !alreadyUsedGrace
+        ) {
+          // One-time 5-minute grace recovery for an active student who disconnected right before finish
+          if (graceGrantedAttemptIds.size > 5000) graceGrantedAttemptIds.clear();
+          graceGrantedAttemptIds.add(inProgressAtt.id);
+          const graceSeconds = Math.min(durationSeconds, 300);
           startedAt = new Date(serverNowDate.getTime() - (durationSeconds - graceSeconds) * 1000).toISOString();
-          await admin
-            .from('mock_attempts')
-            .update({ started_at: startedAt })
-            .eq('id', inProgressAtt.id);
+          await persistGraceStart(startedAt);
         } else {
           startedAt = inProgressAtt.started_at || serverNowIso;
         }

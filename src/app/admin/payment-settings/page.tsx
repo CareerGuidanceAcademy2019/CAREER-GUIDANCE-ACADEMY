@@ -174,8 +174,8 @@ export default function AdminPaymentSettingsPage() {
           upsert: true,
         });
         if (!uploadErr) {
-          const { data: pub } = sb.storage.from('media').getPublicUrl(objectPath);
-          if (pub?.publicUrl) finalQrUrl = pub.publicUrl;
+          // Serve via Vercel Edge-cached proxy so repeat views incur 0 Supabase Storage egress
+          finalQrUrl = `/api/media/${objectPath}`;
         }
       }
 

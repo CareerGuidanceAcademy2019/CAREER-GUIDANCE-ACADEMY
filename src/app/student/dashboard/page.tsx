@@ -145,10 +145,16 @@ export default function StudentDashboardPage() {
             + Enrol in New Course
           </Link>
           <Link
+            href="/student/free-mock-tests"
+            className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold shadow-sm transition-all whitespace-nowrap"
+          >
+            Attempt Free Mock Test
+          </Link>
+          <Link
             href="/student/tests"
             className="px-4 py-2.5 rounded-xl bg-white text-[#0a0e2a] hover:bg-blue-50 text-xs font-bold shadow-sm transition-all whitespace-nowrap"
           >
-            Attempt Mock Test
+            Explore Mock Tests
           </Link>
         </div>
       </div>

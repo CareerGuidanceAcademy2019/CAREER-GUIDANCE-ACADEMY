@@ -50,6 +50,7 @@ import { CustomCheckSvg, CustomCrossSvg } from '@/components/ui/CustomIcons';
 import { MathText } from '@/components/ui/MathText';
 import { parseRawQuestionsText, extractRichClipboardQuestionText } from '@/lib/mcqParser';
 import { MockTestStorageMeter } from '@/components/admin/MockTestStorageMeter';
+import { FREE_MOCK_BATCH_NAME, isFreeMockTest } from '@/lib/freeMockTest';
 
 export interface MockSubjectItem {
   name: string;
@@ -599,7 +600,7 @@ export default function AdminMockTestsPage() {
   // 'mock_series_only' = Standalone mock series package only
   // 'course_only' = Specific classroom or online batch only
   // 'combined' = Both mock series and course students permitted
-  const [modalTargetScope, setModalTargetScope] = useState<'mock_series_only' | 'course_only' | 'combined'>('mock_series_only');
+  const [modalTargetScope, setModalTargetScope] = useState<'mock_series_only' | 'course_only' | 'combined' | 'free_open'>('mock_series_only');
   const MAX_MULTI_BATCHES = 5;
   const [selectedSeriesIds, setSelectedSeriesIds] = useState<string[]>([]);
   const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>([]);
@@ -690,9 +691,48 @@ export default function AdminMockTestsPage() {
 
   // Filters for Tab 1 Mock Tests
   const [testSearchQuery, setTestSearchQuery] = useState('');
-  const [testScopeFilter, setTestScopeFilter] = useState<'all' | 'mock_series' | 'course' | 'combined'>('all');
+  const [testScopeFilter, setTestScopeFilter] = useState<'all' | 'free' | 'mock_series' | 'course' | 'combined'>('all');
   const [testSeriesFilter, setTestSeriesFilter] = useState<string>('all');
   const [testStatusFilter, setTestStatusFilter] = useState<'all' | 'Published' | 'Draft'>('all');
+
+  const openCreateFreeMockModal = () => {
+    setIsNew(true);
+    setPastedText('');
+    setParseError('');
+    setModalPassageTitle('');
+    setModalPassageBody('');
+    setModalPassageQsText('');
+    setSingleQDiagramFile(null);
+    setSingleQDiagramPreview('');
+    setImportMode('paste');
+    setModalTargetScope('free_open');
+    setSelectedSeriesIds([]);
+    setSelectedCourseIds([]);
+
+    const defaultSubj = ALL_MOCK_SUBJECT_GROUPS[0].items[0];
+    const existingFreeCount = (db.mockTests || []).filter((t) => isFreeMockTest(t)).length;
+    const nextNum = String(existingFreeCount + 1).padStart(2, '0');
+
+    setEditingTest({
+      id: `free-mock-${Date.now()}`,
+      title: `Free Practice Mock Test #${nextNum}`,
+      seriesId: '',
+      subject: defaultSubj.name,
+      languageMode: defaultSubj.langMode,
+      courseId: '',
+      courseName: FREE_MOCK_BATCH_NAME,
+      batchName: FREE_MOCK_BATCH_NAME,
+      durationMinutes: 30,
+      totalMarks: 30,
+      marksPerQuestion: 1,
+      negativeMarking: 0,
+      scheduledDate: new Date().toISOString().split('T')[0],
+      status: 'Published',
+      attemptsAllowed: 1,
+      questions: [],
+      questionGroups: [],
+    });
+  };
 
   const openCreateModal = () => {
     setIsNew(true);
@@ -743,15 +783,17 @@ export default function AdminMockTestsPage() {
     setSingleQDiagramPreview('');
     setImportMode('paste');
 
+    const isFree = isFreeMockTest(test);
     const isMock = Boolean(
+      !isFree &&
       test.seriesId &&
       (!test.courseId ||
         test.courseName?.includes('Mock') ||
         test.batchName?.includes('Mock Series') ||
         test.batchName?.includes('Enrolled Students Only'))
     );
-    const isCourse = Boolean(test.courseId && !test.seriesId && !test.courseName?.includes('Mock'));
-    const scope = isMock ? 'mock_series_only' : isCourse ? 'course_only' : 'combined';
+    const isCourse = Boolean(!isFree && test.courseId && !test.seriesId && !test.courseName?.includes('Mock'));
+    const scope = isFree ? 'free_open' : isMock ? 'mock_series_only' : isCourse ? 'course_only' : 'combined';
     setModalTargetScope(scope);
     setSelectedSeriesIds(test.seriesId ? [test.seriesId] : []);
     setSelectedCourseIds(test.courseId ? [test.courseId] : []);
@@ -1650,7 +1692,15 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
     const targets: PublishTarget[] = [];
 
     if (isNew) {
-      if (modalTargetScope === 'mock_series_only') {
+      if (modalTargetScope === 'free_open') {
+        targets.push({
+          seriesId: '',
+          courseId: '',
+          courseName: FREE_MOCK_BATCH_NAME,
+          batchName: FREE_MOCK_BATCH_NAME,
+          label: 'Free Mock Test (Open to All)',
+        });
+      } else if (modalTargetScope === 'mock_series_only') {
         const seriesIds = (selectedSeriesIds.length > 0 ? selectedSeriesIds : [finalEditingTest.seriesId || allSeriesPool[0]?.id])
           .filter(Boolean)
           .slice(0, MAX_MULTI_BATCHES);
@@ -1721,7 +1771,15 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
     } else {
       // Editing an existing single mock test
       const seriesObj = allSeriesPool.find((s) => s.id === finalEditingTest.seriesId);
-      if (modalTargetScope === 'mock_series_only') {
+      if (modalTargetScope === 'free_open') {
+        targets.push({
+          seriesId: '',
+          courseId: '',
+          courseName: FREE_MOCK_BATCH_NAME,
+          batchName: FREE_MOCK_BATCH_NAME,
+          label: 'Free Mock Test (Open to All)',
+        });
+      } else if (modalTargetScope === 'mock_series_only') {
         targets.push({
           seriesId: finalEditingTest.seriesId || allSeriesPool[0]?.id || 'series-ttet-paper1',
           courseId: '',
@@ -2275,6 +2333,13 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
         <div className="flex flex-wrap items-center gap-2 self-start">
           <button
             type="button"
+            onClick={openCreateFreeMockModal}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold cursor-pointer shadow-sm transition-all"
+          >
+            <Sparkles className="w-4 h-4" /> + Post Free Mock Test
+          </button>
+          <button
+            type="button"
             onClick={() => openPublishSeriesModal()}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shadow-sm transition-all"
           >
@@ -2355,16 +2420,19 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
             if (!mTitle && !mSubj && !mBatch) return false;
           }
 
+          const isFree = isFreeMockTest(test);
           const isMockOnly = Boolean(
+            !isFree &&
             test.seriesId &&
             (!test.courseId ||
               test.courseName?.includes('Mock') ||
               test.batchName?.includes('Mock Series') ||
               test.batchName?.includes('Enrolled Students Only'))
           );
-          const isCourseOnly = Boolean(test.courseId && !test.seriesId && !test.courseName?.includes('Mock'));
-          const isCombined = Boolean(test.seriesId && test.courseId && !isMockOnly);
+          const isCourseOnly = Boolean(!isFree && test.courseId && !test.seriesId && !test.courseName?.includes('Mock'));
+          const isCombined = Boolean(!isFree && test.seriesId && test.courseId && !isMockOnly);
 
+          if (testScopeFilter === 'free' && !isFree) return false;
           if (testScopeFilter === 'mock_series' && !isMockOnly) return false;
           if (testScopeFilter === 'course' && !isCourseOnly) return false;
           if (testScopeFilter === 'combined' && !isCombined) return false;
@@ -2464,6 +2532,7 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0056b3]"
                   >
                     <option value="all">All Access Scopes</option>
+                    <option value="free">Free Mock Tests (Open to All)</option>
                     <option value="mock_series">Mock Test Series Only (Standalone)</option>
                     <option value="course">Course Batch Only</option>
                     <option value="combined">Combined Access (Series + Course)</option>
@@ -2532,14 +2601,16 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
                     test.languageMode ||
                     (test.subject ? getSubjectLanguageMode(test.subject) : getSubjectLanguageMode(test.title));
 
+                  const isFree = isFreeMockTest(test);
                   const isMockOnly = Boolean(
+                    !isFree &&
                     test.seriesId &&
                     (!test.courseId ||
                       test.courseName?.includes('Mock') ||
                       test.batchName?.includes('Mock Series') ||
                       test.batchName?.includes('Enrolled Students Only'))
                   );
-                  const isCourseOnly = Boolean(test.courseId && !test.seriesId && !test.courseName?.includes('Mock'));
+                  const isCourseOnly = Boolean(!isFree && test.courseId && !test.seriesId && !test.courseName?.includes('Mock'));
 
                   return (
                     <div
@@ -2588,7 +2659,11 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
 
                         {/* Access Scope & Strict Enrolled-Only Badges */}
                         <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                          {isMockOnly ? (
+                          {isFree ? (
+                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-300 text-[10px] font-extrabold flex items-center gap-1">
+                              <Sparkles className="w-3 h-3" /> FREE • Open to All Students
+                            </span>
+                          ) : isMockOnly ? (
                             <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#0056b3] border border-blue-200 text-[10px] font-extrabold flex items-center gap-1">
                               <Target className="w-3 h-3" /> Mock Series Only
                             </span>
@@ -2601,11 +2676,13 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
                               <Users className="w-3 h-3" /> Combined Access
                             </span>
                           )}
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold flex items-center gap-1">
-                            <Lock className="w-2.5 h-2.5" /> Enrolled Students Only
-                          </span>
+                          {!isFree && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold flex items-center gap-1">
+                              <Lock className="w-2.5 h-2.5" /> Enrolled Students Only
+                            </span>
+                          )}
                           <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#0056b3] border border-blue-200 text-[10px] font-extrabold flex items-center gap-1">
-                            <RotateCcw className="w-2.5 h-2.5" /> {test.attemptsAllowed || 1} Attempt{((test.attemptsAllowed || 1) > 1) ? 's' : ''} Allowed
+                            <RotateCcw className="w-2.5 h-2.5" /> {isFree ? 'Unlimited Practice' : `${test.attemptsAllowed || 1} Attempt${((test.attemptsAllowed || 1) > 1) ? 's' : ''} Allowed`}
                           </span>
                         </div>
 
@@ -4118,6 +4195,27 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
               {/* 1. Scope Selector Cards */}
               <div className="sm:col-span-2">
+                {modalTargetScope === 'free_open' ? (
+                  <div className="p-3.5 rounded-2xl bg-emerald-50 border-2 border-emerald-400 flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5">
+                        <Sparkles className="w-4 h-4 text-emerald-600" />
+                        Free Mock Test Mode — Open to All Students
+                      </p>
+                      <p className="text-[11px] text-emerald-800">
+                        No course or series enrollment required. Students attempt directly with a live timer, review correct/incorrect counts immediately, and results are not saved to the database.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setModalTargetScope('mock_series_only')}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer shrink-0"
+                    >
+                      Switch to Paid Scope
+                    </button>
+                  </div>
+                ) : (
+                <>
                 <label className="font-extrabold text-xs text-slate-700 block mb-1.5 uppercase tracking-wider">
                   Mock Test Target &amp; Student Access Scope *
                 </label>
@@ -4243,6 +4341,8 @@ Explanation: Sepahijala Sanctuary houses Clouded Leopard National Park and Phayr
                     </span>
                   </button>
                 </div>
+                </>
+                )}
               </div>
 
               {/* Title Input */}

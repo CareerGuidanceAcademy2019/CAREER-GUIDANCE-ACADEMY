@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server';
 import { createAdminSupabase, requireActiveSession } from '@/lib/supabase/server';
 import { checkRateLimit, createRateLimitResponse, getClientIp, RATE_LIMIT_RULES } from '@/lib/rateLimit';
+import {
+  checkTestWindow,
+  isAdminRole,
+  isTestPublished,
+  verifyStudentTestEnrollment,
+} from '@/lib/mockTestAccess';
+import { isFreeMockTest } from '@/lib/freeMockTest';
 
 export async function POST(request: Request) {
   try {
@@ -8,7 +15,7 @@ export async function POST(request: Request) {
     if (!active) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
-    const { user } = active;
+    const { user, role } = active;
 
     const ip = getClientIp(request);
     const rateRes = await checkRateLimit(
@@ -23,14 +30,47 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => ({}));
     const { testId, answers } = body;
 
-    if (!testId || !answers || typeof answers !== 'object') {
+    if (!testId || !answers || typeof answers !== 'object' || Array.isArray(answers)) {
       return NextResponse.json({ error: 'Missing testId or answers payload.' }, { status: 400 });
     }
 
     const admin = createAdminSupabase();
+    const isAdmin = isAdminRole(role);
     const nowIso = new Date().toISOString();
 
-    // Single-query update on active in-progress attempt; only insert if 0 rows matched
+    // Verify test exists, is live, within window (5-min grace), and student is enrolled
+    const { data: testRecord } = await admin
+      .from('mock_tests')
+      .select('id, series_id, course_id, batch_name, status, window_start, window_end')
+      .eq('id', testId)
+      .maybeSingle();
+
+    if (!testRecord) {
+      return NextResponse.json({ error: 'Mock test not found.' }, { status: 404 });
+    }
+
+    if (!isAdmin) {
+      if (isFreeMockTest(testRecord)) {
+        return NextResponse.json(
+          { error: 'Free mock tests do not save progress to the database.' },
+          { status: 403 }
+        );
+      }
+      if (!isTestPublished(testRecord.status)) {
+        return NextResponse.json({ error: 'Access denied: Test is not published.' }, { status: 403 });
+      }
+      const win = checkTestWindow(testRecord, 5);
+      if (!win.open) {
+        return NextResponse.json({ error: win.reason || 'Test window closed.' }, { status: 403 });
+      }
+      const enrolled = await verifyStudentTestEnrollment(admin, user.id, testRecord);
+      if (!enrolled) {
+        return NextResponse.json({ error: 'Access forbidden: You are not enrolled in this mock test.' }, { status: 403 });
+      }
+    }
+
+    // Only update an existing in-progress attempt initiated by /api/mock-tests/start
+    // (prevents unenrolled/unauthorized attempt row injection)
     const { data: updatedRows, error: updErr } = await admin
       .from('mock_attempts')
       .update({ answers })
@@ -52,28 +92,12 @@ export async function POST(request: Request) {
       });
     }
 
-    // If no unsubmitted attempt exists yet, create one with the saved answers
-    const { data: created } = await admin
-      .from('mock_attempts')
-      .insert({
-        test_id: testId,
-        student_id: user.id,
-        started_at: nowIso,
-        attempt_number: 1,
-        answers,
-      })
-      .select('id')
-      .maybeSingle();
-
-    return NextResponse.json({
-      success: true,
-      attemptId: created?.id ?? null,
-      savedCount: Object.keys(answers).length,
-      savedAt: nowIso,
-    });
+    return NextResponse.json(
+      { error: 'No active in-progress attempt found. Please start the test first.' },
+      { status: 409 }
+    );
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to save progress';
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
-

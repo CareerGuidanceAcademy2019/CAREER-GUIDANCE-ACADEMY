@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createAdminSupabase, requireAdmin } from '@/lib/supabase/server';
 import { checkRateLimit, createRateLimitResponse, getClientIp, RATE_LIMIT_RULES } from '@/lib/rateLimit';
+import { FREE_MOCK_BATCH_NAME, isFreeMockTest } from '@/lib/freeMockTest';
 
 export async function POST(request: Request) {
   const adminId = await requireAdmin(request);
@@ -22,41 +23,51 @@ export async function POST(request: Request) {
 
     const admin = createAdminSupabase();
 
-    // Verify foreign key references safely
-    let validCourseId: string | null = null;
-    if (t.courseId && String(t.courseId).trim()) {
-      const { data: matchedCourse } = await admin
-        .from('courses')
-        .select('id')
-        .eq('id', String(t.courseId).trim())
-        .maybeSingle();
-      if (matchedCourse) validCourseId = matchedCourse.id;
-    }
+    const isFree = Boolean(t.isFreeMock) || isFreeMockTest(t);
 
-    let validSeriesId = t.seriesId || t.series_id || null;
-    if (validSeriesId) {
-      const { data: matchedSeries } = await admin
-        .from('mock_series')
-        .select('id')
-        .eq('id', validSeriesId)
-        .maybeSingle();
-      if (!matchedSeries) {
+    // Verify foreign key references safely (Free Mock Tests have null course_id & series_id so they are open to all)
+    let validCourseId: string | null = null;
+    let validSeriesId: string | null = null;
+
+    if (!isFree) {
+      if (t.courseId && String(t.courseId).trim()) {
+        const { data: matchedCourse } = await admin
+          .from('courses')
+          .select('id')
+          .eq('id', String(t.courseId).trim())
+          .maybeSingle();
+        if (matchedCourse) validCourseId = matchedCourse.id;
+      }
+
+      validSeriesId = t.seriesId || t.series_id || null;
+      if (validSeriesId) {
+        const { data: matchedSeries } = await admin
+          .from('mock_series')
+          .select('id')
+          .eq('id', validSeriesId)
+          .maybeSingle();
+        if (!matchedSeries) {
+          validSeriesId = 'series-ttet-paper1';
+        }
+      } else {
         validSeriesId = 'series-ttet-paper1';
       }
-    } else {
-      validSeriesId = 'series-ttet-paper1';
     }
 
     // Prevent duplicate mock test title within the same (series_id, course_id) batch target (case/whitespace insensitive)
     const normIncomingTitle = String(t.title || '').trim().toLowerCase().replace(/\s+/g, ' ');
     let siblingQuery = admin
       .from('mock_tests')
-      .select('id, title, course_id')
-      .eq('series_id', validSeriesId)
+      .select('id, title, course_id, batch_name')
       .neq('id', t.id);
-    siblingQuery = validCourseId
-      ? siblingQuery.eq('course_id', validCourseId)
-      : siblingQuery.is('course_id', null);
+    if (isFree) {
+      siblingQuery = siblingQuery.is('series_id', null).is('course_id', null).eq('batch_name', FREE_MOCK_BATCH_NAME);
+    } else {
+      siblingQuery = siblingQuery.eq('series_id', validSeriesId);
+      siblingQuery = validCourseId
+        ? siblingQuery.eq('course_id', validCourseId)
+        : siblingQuery.is('course_id', null);
+    }
     const { data: siblingTests } = await siblingQuery;
     const duplicateTest = (siblingTests || []).find(
       (st: any) => String(st.title || '').trim().toLowerCase().replace(/\s+/g, ' ') === normIncomingTitle
@@ -73,14 +84,23 @@ export async function POST(request: Request) {
     let validSubjectId = t.subjectId || t.subject_id || t.subject || null;
     if (validSubjectId) {
       const subQueryVal = String(validSubjectId).trim();
-      const { data: matchedInSeries } = await admin
-        .from('mock_subjects')
-        .select('id')
-        .eq('series_id', validSeriesId)
-        .or(`id.eq.${subQueryVal},name.eq.${subQueryVal}`)
-        .limit(1);
-      if (matchedInSeries && matchedInSeries.length > 0) {
-        validSubjectId = matchedInSeries[0].id;
+      if (validSeriesId) {
+        const { data: matchedInSeries } = await admin
+          .from('mock_subjects')
+          .select('id')
+          .eq('series_id', validSeriesId)
+          .or(`id.eq.${subQueryVal},name.eq.${subQueryVal}`)
+          .limit(1);
+        if (matchedInSeries && matchedInSeries.length > 0) {
+          validSubjectId = matchedInSeries[0].id;
+        } else {
+          const { data: matchedAny } = await admin
+            .from('mock_subjects')
+            .select('id')
+            .or(`id.eq.${subQueryVal},name.eq.${subQueryVal}`)
+            .limit(1);
+          validSubjectId = matchedAny && matchedAny.length > 0 ? matchedAny[0].id : null;
+        }
       } else {
         const { data: matchedAny } = await admin
           .from('mock_subjects')
@@ -250,7 +270,7 @@ export async function POST(request: Request) {
       test_type: t.testType || t.test_type || 'sectional',
       test_no: Number(t.testNo || t.test_no || 1),
       question_count: qList.length,
-      batch_name: t.batchName || t.batch_name || '',
+      batch_name: isFree ? FREE_MOCK_BATCH_NAME : (t.batchName || t.batch_name || ''),
       duration_minutes: Number(t.durationMinutes || t.duration_minutes || 60),
       total_marks: Number(qList.length ? qList.length * marksPerQ : (t.totalMarks || 30)),
       marks_per_question: marksPerQ,

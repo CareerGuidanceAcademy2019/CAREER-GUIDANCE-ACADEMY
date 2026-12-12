@@ -3,6 +3,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { RefreshCw, ZoomIn, X, AlertTriangle } from 'lucide-react';
 
+// In-memory client cache for 15-minute signed diagram URLs (keeps 12-minute TTL buffer)
+// Eliminates redundant /api/mock-tests/images calls & Supabase Storage downloads when switching questions.
+const signedUrlMemoryCache = new Map<string, { url: string; expiresAt: number }>();
+const DEFAULT_CACHE_TTL_MS = 12 * 60 * 1000;
+
 interface MockQuestionImageProps {
   path?: string | null;
   alt?: string | null;
@@ -35,10 +40,22 @@ export function MockQuestionImage({
   const [watermarkNotice, setWatermarkNotice] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  const fetchSignedUrl = async () => {
+  const fetchSignedUrl = async (bypassCache = false) => {
     if (!path) {
       setLoading(false);
       return;
+    }
+
+    const cacheKey = `${testId}:${type}:${path}`;
+    if (!bypassCache && !simulateSlowConnection) {
+      const cached = signedUrlMemoryCache.get(cacheKey);
+      if (cached && Date.now() < cached.expiresAt) {
+        setSignedUrl(cached.url);
+        setError(null);
+        setLoading(false);
+        onLoadSuccess?.();
+        return;
+      }
     }
 
     setLoading(true);
@@ -69,6 +86,14 @@ export function MockQuestionImage({
 
       const data = await res.json();
       if (data.url) {
+        const ttlMs =
+          typeof data.expiresIn === 'number' && data.expiresIn > 60
+            ? Math.max(60_000, (data.expiresIn - 180) * 1000)
+            : DEFAULT_CACHE_TTL_MS;
+        signedUrlMemoryCache.set(cacheKey, {
+          url: data.url,
+          expiresAt: Date.now() + ttlMs,
+        });
         setSignedUrl(data.url);
         onLoadSuccess?.();
       } else {
@@ -138,7 +163,7 @@ export function MockQuestionImage({
           <span>{error}</span>
           <button
             type="button"
-            onClick={fetchSignedUrl}
+            onClick={() => void fetchSignedUrl(true)}
             className="mt-1 px-3 py-1 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
           >
             <RefreshCw className="w-3.5 h-3.5" /> Retry Diagram

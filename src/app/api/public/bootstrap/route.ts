@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createAdminSupabase, requireAdmin } from '@/lib/supabase/server';
+import { rewriteMediaUrlsDeep } from '@/lib/mediaStorage';
 
 /**
  * Lightweight, Edge-Cached Public Bootstrap API (/api/public/bootstrap)
@@ -105,7 +106,7 @@ export async function GET(request: Request) {
       : 'public, s-maxage=300, stale-while-revalidate=3600';
 
     return NextResponse.json(
-      {
+      rewriteMediaUrlsDeep({
         success: true,
         siteContent: sanitizedSiteContent,
         faculty,
@@ -116,7 +117,7 @@ export async function GET(request: Request) {
         announcements,
         mockTestsMeta,
         studyMaterialsMeta,
-      },
+      }),
       {
         status: 200,
         headers: {

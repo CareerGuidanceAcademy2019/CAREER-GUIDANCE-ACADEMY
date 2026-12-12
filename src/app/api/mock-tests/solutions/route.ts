@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createAdminSupabase, requireActiveSession } from '@/lib/supabase/server';
 import { checkRateLimit, createRateLimitResponse, getClientIp, RATE_LIMIT_RULES } from '@/lib/rateLimit';
+import { isAdminRole, isTestPublished, verifyStudentTestEnrollment } from '@/lib/mockTestAccess';
+import { isFreeMockTest } from '@/lib/freeMockTest';
 
 export async function GET(request: Request) {
   try {
@@ -28,13 +30,37 @@ export async function GET(request: Request) {
     }
 
     const admin = createAdminSupabase();
-    const isAdmin =
-      role === 'admin' ||
-      role === 'ADMIN' ||
-      user.email === 'angatsaha825@gmail.com' ||
-      user.email === 'careerguidanceacademy2019@gmail.com';
+    const isAdmin = isAdminRole(role);
+
+    const { data: testRow } = await admin
+      .from('mock_tests')
+      .select('id, title, series_id, course_id, batch_name, questions, show_solutions, window_end, status, attempts_allowed')
+      .eq('id', testId)
+      .maybeSingle();
+
+    if (!testRow) {
+      return NextResponse.json({ error: 'Mock test not found.' }, { status: 404 });
+    }
 
     if (!isAdmin) {
+      if (isFreeMockTest(testRow)) {
+        return NextResponse.json(
+          { error: 'Detailed solutions are not available for Free Mock Tests.' },
+          { status: 403 }
+        );
+      }
+      if (!isTestPublished(testRow.status)) {
+        return NextResponse.json({ error: 'Solutions are not available for unpublished tests.' }, { status: 403 });
+      }
+
+      const enrolled = await verifyStudentTestEnrollment(admin, user.id, testRow);
+      if (!enrolled) {
+        return NextResponse.json(
+          { error: 'Access forbidden: You are not enrolled in this mock test.' },
+          { status: 403 }
+        );
+      }
+
       // Verify student has at least one submitted attempt in mock_attempts or test_attempts
       const [{ count: mCount }, { count: tCount }] = await Promise.all([
         admin
@@ -47,7 +73,8 @@ export async function GET(request: Request) {
           .from('test_attempts')
           .select('id', { count: 'exact', head: true })
           .eq('test_id', testId)
-          .eq('student_id', user.id),
+          .eq('student_id', user.id)
+          .not('submitted_at', 'is', null),
       ]);
 
       if ((mCount || 0) === 0 && (tCount || 0) === 0) {
@@ -58,18 +85,11 @@ export async function GET(request: Request) {
       }
     }
 
-    const [{ data: qRows }, { data: testRow }] = await Promise.all([
-      admin
-        .from('mock_questions')
-        .select('id, position, question_text, question_text_bn, options, options_bn, group_id, image_path, image_alt, image_width, image_height, mock_question_keys(correct_option, explanation, explanation_bn)')
-        .eq('test_id', testId)
-        .order('position', { ascending: true }),
-      admin
-        .from('mock_tests')
-        .select('id, title, questions, show_solutions, window_end, status')
-        .eq('id', testId)
-        .maybeSingle(),
-    ]);
+    const { data: qRows } = await admin
+      .from('mock_questions')
+      .select('id, position, question_text, question_text_bn, options, options_bn, group_id, image_path, image_alt, image_width, image_height, mock_question_keys(correct_option, explanation, explanation_bn)')
+      .eq('test_id', testId)
+      .order('position', { ascending: true });
 
     if (!isAdmin) {
       if (testRow?.show_solutions === 'never') {

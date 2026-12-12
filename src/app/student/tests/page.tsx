@@ -32,6 +32,7 @@ import { MockQuestionImage } from '@/components/mock-tests/MockQuestionImage';
 import { AppearTestButton } from '@/components/mock-tests/AppearTestButton';
 import { sortMockSeriesNewestFirst, sortMockTestsNewestFirst } from '@/lib/mockTestSort';
 import { deviceCacheGet, deviceCacheSet } from '@/lib/deviceCache';
+import { cgaService } from '@/services/cgaService';
 import {
   CustomCheckSvg,
   CustomCrossSvg,
@@ -399,7 +400,7 @@ export default function StudentMockTestsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTest?.id, selectedAnswers, markedForReview, currentQIndex]);
 
-  // Debounced background server auto-save every 6 seconds when answers change + on tab hide/unload
+  // Debounced background server auto-save every 45 seconds when answers change + on tab hide/unload
   useEffect(() => {
     if (!activeTest?.id) return;
     const currentJson = JSON.stringify(selectedAnswers || {});
@@ -458,6 +459,23 @@ export default function StudentMockTestsPage() {
 
     (async () => {
       try {
+        // Hydrate student's submitted answers lazily on demand (with 30-day IndexedDB cache)
+        // so initial loadDatabase() never downloads heavy answers JSONB across all historical attempts.
+        const hasAnswers =
+          completedAttempt.answers && Object.keys(completedAttempt.answers).length > 0;
+        if (!hasAnswers && completedAttempt.id && (completedAttempt.correctCount + completedAttempt.wrongCount) > 0) {
+          cgaService
+            .loadAttemptAnswers(completedAttempt.id)
+            .then((lazyAnswers) => {
+              if (active && lazyAnswers && Object.keys(lazyAnswers).length > 0) {
+                setCompletedAttempt((prev) =>
+                  prev && prev.id === completedAttempt.id ? { ...prev, answers: lazyAnswers } : prev
+                );
+              }
+            })
+            .catch(() => {});
+        }
+
         const cached = await deviceCacheGet<any[]>(solCacheKey, THIRTY_DAYS_MS);
         if (active && Array.isArray(cached) && cached.length > 0) {
           setUnlockedSolutions((prev) => ({
@@ -1402,7 +1420,7 @@ export default function StudentMockTestsPage() {
               Correct Answers & Faculty Explanations ({langMode === 'english_only' ? 'English Only' : langMode === 'bengali_only' ? 'বাংলা পত্র' : 'Bilingual Analysis'})
             </h3>
             {testObj.questions.map((q, idx) => {
-              const studentChoice = completedAttempt.answers[q.id];
+              const studentChoice = (completedAttempt.answers || {})[q.id];
               const isCorrect = studentChoice === q.correctOptionIndex;
               return (
                 <div
