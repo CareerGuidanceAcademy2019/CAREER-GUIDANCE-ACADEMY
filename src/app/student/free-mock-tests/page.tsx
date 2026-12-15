@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   ClipboardCheck,
@@ -55,6 +55,28 @@ interface ActiveFreeExam {
   questions: FreeExamQuestion[];
 }
 
+interface FreeReviewQuestion {
+  id: string;
+  position: number;
+  question: string;
+  questionBn?: string;
+  options: MockQuestionOption[];
+  optionsBn?: MockQuestionOption[];
+  imagePath?: string | null;
+  imageAlt?: string | null;
+  imageWidth?: number | null;
+  imageHeight?: number | null;
+  passageText?: string | null;
+  passageTitle?: string | null;
+  passageImagePath?: string | null;
+  studentChoice: number | null;
+  correctOptionIndex: number;
+  status: 'correct' | 'wrong' | 'skipped';
+  explanation?: string | null;
+  explanationBn?: string | null;
+  explanationImagePath?: string | null;
+}
+
 interface FreeExamResult {
   testId: string;
   testTitle: string;
@@ -63,6 +85,8 @@ interface FreeExamResult {
   correctCount: number;
   incorrectCount: number;
   unattemptedCount: number;
+  timeTakenSeconds: number;
+  reviewQuestions: FreeReviewQuestion[];
 }
 
 export default function StudentFreeMockTestsPage() {
@@ -77,6 +101,8 @@ export default function StudentFreeMockTestsPage() {
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [langMode, setLangMode] = useState<'bilingual' | 'english_only' | 'bengali_only'>('bilingual');
   const [result, setResult] = useState<FreeExamResult | null>(null);
+  const [reviewFilter, setReviewFilter] = useState<'all' | 'correct' | 'wrong' | 'skipped'>('all');
+  const examStartMsRef = useRef<number>(0);
 
   // All published Free Mock Tests — open to every logged-in student with zero enrollment restriction
   const freeTests = useMemo(() => {
@@ -106,6 +132,13 @@ export default function StudentFreeMockTestsPage() {
         return;
       }
 
+      const totalDurationSecs = Math.max(60, activeExam.durationMinutes * 60);
+      const elapsedByClock =
+        examStartMsRef.current > 0
+          ? Math.round((Date.now() - examStartMsRef.current) / 1000)
+          : totalDurationSecs - secondsLeft;
+      const timeTakenSeconds = Math.max(1, Math.min(totalDurationSecs, elapsedByClock));
+
       setResult({
         testId: data.testId,
         testTitle: data.testTitle || activeExam.title,
@@ -114,7 +147,10 @@ export default function StudentFreeMockTestsPage() {
         correctCount: Number(data.correctCount || 0),
         incorrectCount: Number(data.incorrectCount || 0),
         unattemptedCount: Number(data.unattemptedCount || 0),
+        timeTakenSeconds,
+        reviewQuestions: Array.isArray(data.reviewQuestions) ? data.reviewQuestions : [],
       });
+      setReviewFilter('all');
       setActiveExam(null);
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -124,7 +160,7 @@ export default function StudentFreeMockTestsPage() {
     } finally {
       setIsSubmitting(false);
     }
-  }, [activeExam, isSubmitting, selectedAnswers, showToast]);
+  }, [activeExam, isSubmitting, secondsLeft, selectedAnswers, showToast]);
 
   // Live countdown timer — exact same behavior as paid mock tests
   useEffect(() => {
@@ -180,6 +216,7 @@ export default function StudentFreeMockTestsPage() {
       setSelectedAnswers({});
       setMarkedForReview({});
       setCurrentQIndex(0);
+      examStartMsRef.current = Date.now();
       setSecondsLeft(Math.max(60, durationMins * 60));
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'instant' });
@@ -201,12 +238,30 @@ export default function StudentFreeMockTestsPage() {
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
 
+  const formatTimeTaken = (totalSecs: number) => {
+    const safe = Math.max(1, Math.round(totalSecs));
+    const hrs = Math.floor(safe / 3600);
+    const mins = Math.floor((safe % 3600) / 60);
+    const secs = safe % 60;
+    if (hrs > 0) return `${hrs}h ${mins}m ${secs}s`;
+    if (mins === 0) return `${secs}s`;
+    return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+  };
+
   if (!currentStudent) return null;
 
-  // ==================== 1. IMMEDIATE SUMMARY RESULT VIEW (NOT SAVED IN DB) ====================
+  // ==================== 1. IMMEDIATE RESULT & QUESTION REVIEW VIEW (NOT SAVED IN DB) ====================
   if (result) {
+    const hasBengaliReview = result.reviewQuestions.some(
+      (item) => Boolean(item.questionBn) || (Array.isArray(item.optionsBn) && item.optionsBn.length > 0)
+    );
+    const filteredReview =
+      reviewFilter === 'all'
+        ? result.reviewQuestions
+        : result.reviewQuestions.filter((item) => item.status === reviewFilter);
+
     return (
-      <div className="max-w-3xl mx-auto space-y-6">
+      <div className="max-w-4xl mx-auto space-y-6">
         <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="bg-gradient-to-r from-[#0a0e2a] via-[#1e3a8a] to-[#0a0e2a] p-6 sm:p-8 text-white text-center space-y-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-400/20 border border-emerald-300/40 text-emerald-200 text-xs font-extrabold uppercase tracking-wider">
@@ -214,20 +269,13 @@ export default function StudentFreeMockTestsPage() {
             </span>
             <h1 className="text-xl sm:text-2xl font-extrabold">{result.testTitle}</h1>
             <p className="text-xs sm:text-sm text-blue-100">
-              Immediate Performance Summary • Practice attempt is not saved to your permanent records
+              Immediate Answer Review • Practice results are not saved to your permanent records
             </p>
           </div>
 
           <div className="p-6 sm:p-8 space-y-6">
+            {/* Top 4 Summary Cards: Correct, Wrong, Attempted/Total, Time Taken (No Rank) */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 text-center space-y-1">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">Attempted</p>
-                <p className="text-2xl sm:text-3xl font-black text-[#0a0e2a]">
-                  {result.attemptedCount}
-                  <span className="text-sm font-bold text-slate-500"> / {result.totalQuestions}</span>
-                </p>
-              </div>
-
               <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-1">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 flex items-center justify-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" /> Correct
@@ -237,20 +285,30 @@ export default function StudentFreeMockTestsPage() {
 
               <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-center space-y-1">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-red-700 flex items-center justify-center gap-1">
-                  <XCircle className="w-3.5 h-3.5" /> Incorrect
+                  <XCircle className="w-3.5 h-3.5" /> Wrong
                 </p>
                 <p className="text-2xl sm:text-3xl font-black text-red-600">{result.incorrectCount}</p>
               </div>
 
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-1">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center justify-center gap-1">
-                  <HelpCircle className="w-3.5 h-3.5" /> Unattempted
+              <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 text-center space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">Attempted</p>
+                <p className="text-2xl sm:text-3xl font-black text-[#0a0e2a]">
+                  {result.attemptedCount}
+                  <span className="text-sm font-bold text-slate-500"> / {result.totalQuestions}</span>
                 </p>
-                <p className="text-2xl sm:text-3xl font-black text-slate-700">{result.unattemptedCount}</p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-center space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#ea580c] flex items-center justify-center gap-1">
+                  <Clock className="w-3.5 h-3.5" /> Time Taken
+                </p>
+                <p className="text-2xl sm:text-3xl font-black text-[#ea580c]">
+                  {formatTimeTaken(result.timeTakenSeconds)}
+                </p>
               </div>
             </div>
 
-            <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <div className="pt-1 flex flex-col sm:flex-row items-center justify-center gap-3">
               <Link
                 href="/student/tests"
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#ea580c] hover:bg-orange-600 text-white text-sm font-extrabold shadow-md transition-all"
@@ -266,6 +324,227 @@ export default function StudentFreeMockTestsPage() {
                 <RotateCcw className="w-4 h-4" /> Attempt Another Free Mock Test
               </button>
             </div>
+
+            {/* Question-by-Question Right & Wrong Review List */}
+            {result.reviewQuestions.length > 0 && (
+              <div className="pt-6 border-t border-slate-200 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-700">
+                    Question-by-Question Answer Review
+                  </h2>
+                  {hasBengaliReview && (
+                    <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200 text-[11px] font-bold">
+                      <Languages className="w-3.5 h-3.5 mx-1.5 text-[#0056b3]" />
+                      {(['bilingual', 'english_only', 'bengali_only'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setLangMode(mode)}
+                          className={`px-2 py-1 rounded-lg transition-all cursor-pointer ${
+                            langMode === mode ? 'bg-white text-[#0a0e2a] shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {mode === 'bilingual' ? 'Bilingual' : mode === 'english_only' ? 'EN' : 'বাংলা'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Quick Filter Tabs */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { key: 'all' as const, label: `All (${result.totalQuestions})`, activeCls: 'bg-[#0a0e2a] text-white border-[#0a0e2a]' },
+                    { key: 'correct' as const, label: `Correct (${result.correctCount})`, activeCls: 'bg-emerald-600 text-white border-emerald-600' },
+                    { key: 'wrong' as const, label: `Wrong (${result.incorrectCount})`, activeCls: 'bg-red-600 text-white border-red-600' },
+                    { key: 'skipped' as const, label: `Skipped (${result.unattemptedCount})`, activeCls: 'bg-slate-600 text-white border-slate-600' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setReviewFilter(tab.key)}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                        reviewFilter === tab.key
+                          ? tab.activeCls
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {filteredReview.length === 0 ? (
+                  <p className="text-xs text-slate-500 text-center py-6 bg-slate-50 rounded-2xl border border-slate-200">
+                    No questions match this filter.
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    {filteredReview.map((rq) => {
+                      const correctOpt = rq.options?.[rq.correctOptionIndex];
+                      const correctTextEn = correctOpt ? getOptionText(correctOpt) : '';
+                      const correctImg = correctOpt ? getOptionImage(correctOpt) : null;
+                      const correctBnRaw = rq.optionsBn?.[rq.correctOptionIndex];
+                      const correctTextBn = correctBnRaw ? getOptionText(correctBnRaw) : '';
+
+                      const chosenOpt = rq.studentChoice !== null ? rq.options?.[rq.studentChoice] : null;
+                      const chosenTextEn = chosenOpt ? getOptionText(chosenOpt) : '';
+                      const chosenImg = chosenOpt ? getOptionImage(chosenOpt) : null;
+                      const chosenBnRaw = rq.studentChoice !== null ? rq.optionsBn?.[rq.studentChoice] : null;
+                      const chosenTextBn = chosenBnRaw ? getOptionText(chosenBnRaw) : '';
+
+                      return (
+                        <div
+                          key={rq.id}
+                          className={`p-4 sm:p-5 rounded-2xl border space-y-3 text-xs ${
+                            rq.status === 'correct'
+                              ? 'bg-emerald-50/40 border-emerald-200'
+                              : rq.status === 'wrong'
+                                ? 'bg-red-50/40 border-red-200'
+                                : 'bg-slate-50 border-slate-200'
+                          }`}
+                        >
+                          {/* Question Stem + Right / Wrong / Skipped Badge */}
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="space-y-1 flex-1 min-w-0">
+                              {langMode !== 'bengali_only' && (
+                                <div className="font-bold text-slate-900 text-sm">
+                                  <span className="mr-1.5 text-[#0056b3]">Q{rq.position}.</span>
+                                  <MathText text={rq.question} />
+                                </div>
+                              )}
+                              {rq.questionBn && langMode !== 'english_only' && (
+                                <div className="font-semibold text-blue-950 text-xs sm:text-sm">
+                                  {langMode === 'bengali_only' && (
+                                    <span className="mr-1.5 text-[#0056b3]">Q{rq.position}.</span>
+                                  )}
+                                  <MathText text={rq.questionBn} />
+                                </div>
+                              )}
+                            </div>
+
+                            {rq.status === 'correct' ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 font-extrabold shrink-0">
+                                <CheckCircle2 className="w-3.5 h-3.5" /> Right
+                              </span>
+                            ) : rq.status === 'wrong' ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-100 text-red-700 font-extrabold shrink-0">
+                                <XCircle className="w-3.5 h-3.5" /> Wrong
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 font-extrabold shrink-0">
+                                <HelpCircle className="w-3.5 h-3.5" /> Skipped
+                              </span>
+                            )}
+                          </div>
+
+                          {rq.imagePath && (
+                            <MockQuestionImage
+                              path={rq.imagePath}
+                              alt={rq.imageAlt || `Question ${rq.position} diagram`}
+                              width={rq.imageWidth}
+                              height={rq.imageHeight}
+                              testId={result.testId}
+                              type="question"
+                            />
+                          )}
+
+                          {/* Student's Submitted Answer */}
+                          {rq.studentChoice !== null && (
+                            <div
+                              className={`flex items-start gap-2 font-semibold ${
+                                rq.status === 'correct' ? 'text-emerald-700' : 'text-red-600'
+                              }`}
+                            >
+                              {rq.status === 'correct' ? (
+                                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                              ) : (
+                                <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                              )}
+                              <div className="space-y-1">
+                                <span>
+                                  Your Answer: ({String.fromCharCode(65 + rq.studentChoice)}){' '}
+                                  {langMode !== 'bengali_only' && chosenTextEn ? (
+                                    <MathText text={chosenTextEn} isOption />
+                                  ) : null}
+                                  {langMode !== 'english_only' && chosenTextBn ? (
+                                    <>
+                                      {langMode === 'bilingual' && chosenTextEn ? ' • ' : ''}
+                                      <MathText text={chosenTextBn} isOption />
+                                    </>
+                                  ) : null}
+                                </span>
+                                {chosenImg?.imagePath && (
+                                  <MockQuestionImage
+                                    path={chosenImg.imagePath}
+                                    alt={chosenImg.imageAlt || 'Your selected option'}
+                                    testId={result.testId}
+                                    type="option"
+                                  />
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Correct Answer */}
+                          <div className="flex items-start gap-2 text-emerald-700 font-bold">
+                            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                            <div className="space-y-1">
+                              <span>
+                                Correct Answer: ({String.fromCharCode(65 + rq.correctOptionIndex)}){' '}
+                                {langMode !== 'bengali_only' && correctTextEn ? (
+                                  <MathText text={correctTextEn} isOption />
+                                ) : null}
+                                {langMode !== 'english_only' && correctTextBn ? (
+                                  <>
+                                    {langMode === 'bilingual' && correctTextEn ? ' • ' : ''}
+                                    <MathText text={correctTextBn} isOption />
+                                  </>
+                                ) : null}
+                              </span>
+                              {correctImg?.imagePath && (
+                                <MockQuestionImage
+                                  path={correctImg.imagePath}
+                                  alt={correctImg.imageAlt || 'Correct option'}
+                                  testId={result.testId}
+                                  type="option"
+                                />
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Explanation (if available) */}
+                          {(rq.explanation || rq.explanationBn || rq.explanationImagePath) && (
+                            <div className="text-slate-600 bg-white p-3 rounded-xl border border-slate-200/80 space-y-1.5">
+                              {rq.explanation && (
+                                <div>
+                                  <strong className="text-slate-900 mr-1">Explanation:</strong>
+                                  <MathText text={rq.explanation} />
+                                </div>
+                              )}
+                              {rq.explanationBn && langMode !== 'english_only' && (
+                                <div className="text-blue-900 font-medium">
+                                  <strong className="text-blue-950 mr-1">ব্যাখ্যা:</strong>
+                                  <MathText text={rq.explanationBn} />
+                                </div>
+                              )}
+                              {rq.explanationImagePath && (
+                                <MockQuestionImage
+                                  path={rq.explanationImagePath}
+                                  alt={`Question ${rq.position} explanation diagram`}
+                                  testId={result.testId}
+                                  type="explanation"
+                                />
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

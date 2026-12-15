@@ -247,6 +247,7 @@ export interface TestAttempt {
   unattemptedCount: number;
   accuracy: number;
   timeTakenMinutes: number;
+  timeTakenSeconds?: number;
   submittedAt: string;
   answers: Record<string, number>;
 }

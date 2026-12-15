@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminSupabase, requireActiveSession } from '@/lib/supabase/server';
 import { checkRateLimit, createRateLimitResponse, getClientIp, RATE_LIMIT_RULES } from '@/lib/rateLimit';
 import { isAdminRole, verifyStudentTestEnrollment } from '@/lib/mockTestAccess';
+import { isFreeMockTest } from '@/lib/freeMockTest';
 
 const SIGNED_URL_TTL_SECONDS = 900; // 15 minutes
 const TEST_META_CACHE_TTL_MS = 60_000;
@@ -15,7 +16,7 @@ async function getMockTestMeta(supabaseAdmin: ReturnType<typeof createAdminSupab
   }
   const { data, error } = await supabaseAdmin
     .from('mock_tests')
-    .select('id, series_id, course_id, status, window_start, window_end, show_solutions')
+    .select('id, series_id, course_id, batch_name, status, window_start, window_end, show_solutions')
     .eq('id', testId)
     .maybeSingle();
   if (!error && data) {
@@ -126,28 +127,31 @@ export async function GET(request: Request) {
     /(^|\/|_)explanation/i.test(path);
 
   if (isExplanationAsset) {
-    const { data: attempt } = await supabaseAdmin
-      .from('mock_attempts')
-      .select('id, started_at, submitted_at')
-      .eq('test_id', testId)
-      .eq('student_id', studentUser.id)
-      .not('submitted_at', 'is', null)
-      .order('submitted_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    // Explanation images: served ONLY when test is submitted and solutions are allowed
-    if (!attempt || !attempt.submitted_at) {
-      return NextResponse.json({ error: 'Access denied: You must submit the exam before viewing explanations.' }, { status: 403 });
-    }
-
     if (test.show_solutions === 'never') {
       return NextResponse.json({ error: 'Access denied: Solutions are disabled for this test.' }, { status: 403 });
     }
 
-    if (test.show_solutions === 'after_window') {
-      if (!windowEnd || now < windowEnd) {
-        return NextResponse.json({ error: 'Access denied: Solutions are locked until the test window ends.' }, { status: 403 });
+    // Free Mock Tests never write rows to mock_attempts; enforce attempt & window locks on paid tests only
+    if (!isFreeMockTest(test)) {
+      const { data: attempt } = await supabaseAdmin
+        .from('mock_attempts')
+        .select('id, started_at, submitted_at')
+        .eq('test_id', testId)
+        .eq('student_id', studentUser.id)
+        .not('submitted_at', 'is', null)
+        .order('submitted_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      // Explanation images: served ONLY when test is submitted and solutions are allowed
+      if (!attempt || !attempt.submitted_at) {
+        return NextResponse.json({ error: 'Access denied: You must submit the exam before viewing explanations.' }, { status: 403 });
+      }
+
+      if (test.show_solutions === 'after_window') {
+        if (!windowEnd || now < windowEnd) {
+          return NextResponse.json({ error: 'Access denied: Solutions are locked until the test window ends.' }, { status: 403 });
+        }
       }
     }
   }

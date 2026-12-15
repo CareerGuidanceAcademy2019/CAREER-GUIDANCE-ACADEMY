@@ -306,6 +306,17 @@ export default function StudentMockTestsPage() {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
+  const formatTimeTakenDisplay = (secs?: number, mins?: number): string => {
+    if (typeof secs === 'number' && secs > 0) {
+      const m = Math.floor(secs / 60);
+      const s = Math.round(secs % 60);
+      if (m === 0) return `${s}s`;
+      return s > 0 ? `${m}m ${s}s` : `${m}m`;
+    }
+    const fallbackMins = Math.max(1, Math.round(Number(mins || 1)));
+    return `${fallbackMins}m`;
+  };
+
   const getTestLanguageMode = (test: MockTest): 'english_only' | 'bengali_only' | 'bilingual' => {
     if (test.languageMode) return test.languageMode;
     const target = `${test.subject || ''} ${test.title}`.toLowerCase();
@@ -322,10 +333,8 @@ export default function StudentMockTestsPage() {
     if (!activeTest || submittingRef.current) return;
     submittingRef.current = true;
     setIsSubmittingExam(true);
-    const elapsedMins = Math.max(
-      1,
-      Math.round((activeTest.durationMinutes * 60 - secondsLeft) / 60)
-    );
+    const elapsedSecs = Math.max(1, activeTest.durationMinutes * 60 - secondsLeft);
+    const elapsedMins = elapsedSecs / 60;
 
     // Ensure latest answers are persisted locally before submitting
     if (typeof window !== 'undefined') {
@@ -1376,7 +1385,7 @@ export default function StudentMockTestsPage() {
           </button>
         </div>
 
-        {/* Score & Batch Rank Cards */}
+        {/* Score & Time Taken Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 text-center">
             <span className="text-xs font-bold text-[#0056b3] block">Your Score</span>
@@ -1385,12 +1394,9 @@ export default function StudentMockTestsPage() {
             </p>
           </div>
           <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-center">
-            <span className="text-xs font-bold text-[#ea580c] block">Batch Rank</span>
+            <span className="text-xs font-bold text-[#ea580c] block">Time Taken</span>
             <p className="text-2xl font-extrabold text-[#ea580c] mt-1">
-              Rank #{batchRank}{' '}
-              <span className="text-xs font-semibold text-slate-500">
-                of {allAttemptsForTest.length}
-              </span>
+              {formatTimeTakenDisplay(completedAttempt.timeTakenSeconds, completedAttempt.timeTakenMinutes)}
             </p>
           </div>
           <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
@@ -1496,7 +1502,7 @@ export default function StudentMockTestsPage() {
               <span className="font-extrabold text-slate-900 text-sm block">Question Content Archived</span>
               <p className="text-slate-600 leading-relaxed">
                 Question statements and diagram files for this examination session have been archived and purged in accordance with CGA storage lifecycle policies.
-                Your official score, batch rank, accuracy, and question difficulty statistics remain permanently preserved above.
+                Your official score, time taken, accuracy, and question difficulty statistics remain permanently preserved above.
               </p>
             </div>
           </div>

@@ -2246,6 +2246,7 @@ export const cgaService = {
         unattemptedCount: Number(m.unattempted_count ?? 0),
         accuracy: Number(m.accuracy ?? 0),
         timeTakenMinutes: m.time_taken_minutes ?? Math.max(1, Math.round(secs / 60)),
+        timeTakenSeconds: secs > 0 ? secs : undefined,
         submittedAt: formatStamp(m.submitted_at),
         answers: (m.answers as Record<string, number>) ?? {},
       });
@@ -3408,6 +3409,7 @@ export const cgaService = {
       unattemptedCount: Number(rpcData.unattemptedCount ?? 0),
       accuracy: Number(rpcData.accuracy ?? 0),
       timeTakenMinutes: Math.max(1, Math.round(secs / 60)),
+      timeTakenSeconds: secs > 0 ? secs : undefined,
       submittedAt: formatStamp(String(rpcData.submittedAt ?? new Date().toISOString())),
       answers,
     };
