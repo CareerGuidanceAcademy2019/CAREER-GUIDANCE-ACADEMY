@@ -1777,9 +1777,9 @@ export const cgaService = {
 
         const fetchAuthenticatedMaterials = async (): Promise<Row[]> => {
           if (!session) return [];
-          if (isStudentOnly && typeof window !== 'undefined') {
-            const matCacheKey = `materials_v1_${stuId}`;
-            if (!forceRefresh) {
+          if (typeof window !== 'undefined') {
+            const matCacheKey = `materials_v1_${session.role}_${stuId}`;
+            if (isStudentOnly && !forceRefresh) {
               try {
                 const cachedMats = await deviceCacheGet<Row[]>(matCacheKey, CACHE_TTL_MS);
                 if (Array.isArray(cachedMats)) {
@@ -1792,13 +1792,20 @@ export const cgaService = {
               if (res.ok) {
                 const json = await res.json();
                 if (json && Array.isArray(json.materials)) {
-                  void deviceCacheSet(matCacheKey, json.materials);
+                  if (isStudentOnly) {
+                    void deviceCacheSet(matCacheKey, json.materials);
+                  }
                   return json.materials;
                 }
               }
             } catch {}
           }
-          return one(sb.from('study_materials').select('*').order('uploaded_date', { ascending: false }));
+          return one(
+            sb
+              .from('study_materials')
+              .select('id,title,course_id,series_id,type,ca_category,access_scope,subject,author,pages,file_size,uploaded_date,description,price')
+              .order('uploaded_date', { ascending: false })
+          );
         };
 
         const [
