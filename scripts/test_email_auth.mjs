@@ -27,8 +27,13 @@ const SENDER_EMAIL = 'careerguidanceacademy2019@gmail.com';
 const SENDER_NAME = 'Career Guidance Academy';
 const BREVO_KEY = process.env.BREVO_SMTP_KEY || process.argv[3] || '';
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://craicxwqaygdydtdaxtw.supabase.co';
-const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_jXl_a3vn0Q7rEa6ADqzuzg_iBxBEX5c';
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+  console.error('Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY');
+  process.exit(1);
+}
 
 const brevoLogin = process.argv[2] || SENDER_EMAIL;
 

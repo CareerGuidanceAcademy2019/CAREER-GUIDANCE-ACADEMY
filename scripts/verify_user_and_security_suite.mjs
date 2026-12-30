@@ -57,8 +57,10 @@ async function main() {
     console.log('\n--- 1. Testing Angat Saha Sign-In on Admin Portal ---');
     await page.goto(`${BASE_URL}/login?as=admin`, { waitUntil: 'networkidle' });
     
-    await page.fill('input#login-identifier', 'angatsaha825@gmail.com');
-    await page.fill('input#login-password', 'CGA@angat12');
+    const adminPassword = process.env.E2E_ADMIN_PASSWORD;
+    if (!adminPassword) throw new Error('Set E2E_ADMIN_PASSWORD');
+    await page.fill('input#login-identifier', process.env.E2E_ADMIN_EMAIL || 'angatsaha825@gmail.com');
+    await page.fill('input#login-password', adminPassword);
     await page.click('button[type="submit"]');
 
     await page.waitForURL('**/admin/**', { timeout: 15000 });
@@ -105,7 +107,7 @@ async function main() {
     await page.waitForSelector('text=Change Account Password', { timeout: 5000 });
     
     // Attempt with short/weak password
-    await page.fill('input[placeholder="Enter current password"]', 'CGA@angat12');
+    await page.fill('input[placeholder="Enter current password"]', adminPassword);
     await page.fill('input[placeholder="At least 8 characters with mix of cases & digits"]', 'weak');
     await page.fill('input[placeholder="Re-type new password"]', 'weak');
     await page.click('button:has-text("Update Password")');

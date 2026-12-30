@@ -123,22 +123,29 @@ export async function verifyStudentTestEnrollment(
   ]);
 
   const activeCourseIds = new Set<string>();
+  const expiredKeys = new Set<string>();
 
   for (const se of seriesEnrs || []) {
-    if (!se.access_valid_until || new Date(se.access_valid_until).getTime() >= nowMs) {
-      if (se.series_id && allowedKeys.has(se.series_id.toLowerCase())) {
-        return true;
+    if (se.series_id) {
+      if (!se.access_valid_until || new Date(se.access_valid_until).getTime() >= nowMs) {
+        if (allowedKeys.has(se.series_id.toLowerCase())) {
+          return true;
+        }
+      } else {
+        expiredKeys.add(se.series_id.toLowerCase());
       }
     }
   }
 
   for (const ce of courseEnrs || []) {
-    if (!ce.access_valid_until || new Date(ce.access_valid_until).getTime() >= nowMs) {
-      if (ce.course_id) {
+    if (ce.course_id) {
+      if (!ce.access_valid_until || new Date(ce.access_valid_until).getTime() >= nowMs) {
         activeCourseIds.add(ce.course_id);
         if (allowedKeys.has(ce.course_id.toLowerCase())) {
           return true;
         }
+      } else {
+        expiredKeys.add(ce.course_id.toLowerCase());
       }
     }
   }
@@ -146,9 +153,12 @@ export async function verifyStudentTestEnrollment(
   for (const vp of verifiedPayments || []) {
     const itemKey = (vp.item_id || '').toLowerCase();
     const courseKey = (vp.course_id || '').toLowerCase();
-    if (vp.course_id) activeCourseIds.add(vp.course_id);
-    if (vp.item_id) activeCourseIds.add(vp.item_id);
-    if ((itemKey && allowedKeys.has(itemKey)) || (courseKey && allowedKeys.has(courseKey))) {
+    if (vp.course_id && !expiredKeys.has(courseKey)) activeCourseIds.add(vp.course_id);
+    if (vp.item_id && !expiredKeys.has(itemKey)) activeCourseIds.add(vp.item_id);
+    if (
+      (itemKey && !expiredKeys.has(itemKey) && allowedKeys.has(itemKey)) ||
+      (courseKey && !expiredKeys.has(courseKey) && allowedKeys.has(courseKey))
+    ) {
       return true;
     }
   }

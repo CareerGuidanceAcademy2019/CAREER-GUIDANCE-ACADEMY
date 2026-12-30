@@ -672,64 +672,22 @@ export function CgaProvider({ children }: { children: React.ReactNode }) {
         return { success: true, receipt: res.receipt };
       }
 
-      // Graceful local fallback if remote RPC is not yet loaded in Supabase
-      const crs = targetCourse || db.courses.find((c) => c.id === params.courseId);
-      const studentId = params.studentId || sessionRef.current?.userId || 'std-1';
-      const studentName = sessionRef.current?.name || 'Student';
-      const courseName = crs?.name || 'Course';
-      const amount =
-        params.paymentType === 'Full Payment'
-          ? (crs?.price || 5000)
-          : (crs?.firstInstalment || 3000);
-
-      const localReceipt: FeePayment = {
-        id: `fee-${Date.now()}`,
-        receiptNo: `CGA/2026-27/${Math.floor(1000 + Math.random() * 9000)}`,
-        studentId,
-        studentName,
-        courseId: params.courseId,
-        courseName,
-        amount,
-        paymentMode: params.paymentMode,
-        paymentType: params.paymentType,
-        date: new Date().toISOString().split('T')[0],
-      };
-
-      setDb((prev) => {
-        const nextStudents = prev.students.map((st) => {
-          if (st.id === studentId) {
-            const alreadyEnrolled = st.enrollments.some((e) => e.courseId === params.courseId);
-            if (alreadyEnrolled) return st;
-            const newEnrollment: StudentEnrollment = {
-              courseId: params.courseId,
-              courseName,
-              batchName: crs?.batchName || 'Regular Batch',
-              facultyName: crs?.facultyName || 'Faculty',
-              enrolledDate: new Date().toISOString().split('T')[0],
-              progress: 0,
-              totalFee: crs?.price || 5000,
-              paidAmount: amount,
-              dueAmount: Math.max(0, (crs?.price || 5000) - amount),
-            };
-            return {
-              ...st,
-              enrollments: [...st.enrollments, newEnrollment],
-            };
-          }
-          return st;
-        });
-
-        return {
+      // Revert optimistic seat decrement if server rejected enrollment
+      if (targetCourse) {
+        const origSeats = targetCourse.seatsAvailable;
+        const origStatus = targetCourse.status;
+        setDb((prev) => ({
           ...prev,
-          students: nextStudents,
-          feePayments: [localReceipt, ...prev.feePayments],
-        };
-      });
-
-      showToast('Enrolment Confirmed!', 'Your enrolment is confirmed. Study materials unlocked!', 'success');
-      return { success: true, receipt: localReceipt };
+          courses: prev.courses.map((c) =>
+            c.id === params.courseId ? { ...c, seatsAvailable: origSeats, status: origStatus } : c
+          ),
+        }));
+      }
+      const errMsg = res.error || 'Enrolment requires verified payment through the payment portal.';
+      showToast('Enrolment Not Completed', errMsg, 'error');
+      return { success: false, error: errMsg };
     },
-    [db.courses, refresh, showToast]
+    [refresh, showToast]
   );
 
   const joinWaitingList = useCallback(
@@ -1709,6 +1667,12 @@ export function CgaProvider({ children }: { children: React.ReactNode }) {
         studentId,
       });
 
+      if (!res.success) {
+        const errMsg = res.error || 'Series enrolment requires payment verification.';
+        showToast('Enrolment Not Completed', errMsg, 'error');
+        return { success: false, error: errMsg };
+      }
+
       const receiptNo = res.receiptNo || `CGA/${new Date().getFullYear()}/REC-${Math.floor(1000 + Math.random() * 9000)}`;
       const localReceipt: FeePayment = {
         id: res.enrollmentId || `pay-${Date.now()}`,
@@ -1717,7 +1681,7 @@ export function CgaProvider({ children }: { children: React.ReactNode }) {
         studentName: session?.name || 'Student',
         courseId: params.seriesId,
         courseName: series?.name || 'T-TET Mock Test Series',
-        amount: res.amount || series?.price || 499,
+        amount: res.amount ?? series?.price ?? 0,
         paymentMode: params.paymentMode || 'UPI',
         paymentType: 'Full Payment',
         date: new Date().toISOString().split('T')[0],

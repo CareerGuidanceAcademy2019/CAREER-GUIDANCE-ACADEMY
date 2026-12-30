@@ -84,7 +84,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const adminId = await requireAdmin();
+  const adminId = await requireAdmin(request);
   if (!adminId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const ip = getClientIp(request);

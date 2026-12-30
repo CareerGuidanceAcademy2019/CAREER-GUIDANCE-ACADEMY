@@ -291,7 +291,6 @@ export async function POST(request: Request) {
         user_metadata: {
           account_type: 'admin',
           name,
-          login_password: password,
         },
       });
       await admin
@@ -330,7 +329,6 @@ export async function POST(request: Request) {
         data: {
           account_type: 'admin',
           name,
-          login_password: password,
         },
       },
     });

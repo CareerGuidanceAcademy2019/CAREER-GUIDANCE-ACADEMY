@@ -59,12 +59,13 @@ export async function GET(request: Request) {
   if (code) {
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error && data.session?.user) {
-      // Activate profile ONLY if it was awaiting email confirmation (never unban Suspended accounts)
+      // Activate profile ONLY if it was awaiting email confirmation AND is a student (never auto-activate Pending admin/faculty accounts)
       try {
         await supabase
           .from('profiles')
           .update({ status: 'Active' })
           .eq('id', data.session.user.id)
+          .eq('role', 'student')
           .in('status', ['Pending', 'Unconfirmed']);
       } catch {}
 
@@ -84,6 +85,7 @@ export async function GET(request: Request) {
           .from('profiles')
           .update({ status: 'Active' })
           .eq('id', data.user.id)
+          .eq('role', 'student')
           .in('status', ['Pending', 'Unconfirmed']);
       } catch {}
 

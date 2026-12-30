@@ -10,8 +10,10 @@ async function test() {
   // 1. Admin Login
   console.log('1. Logging into Admin on Live site...');
   await page.goto(baseUrl + '/login?as=admin', { waitUntil: 'networkidle' });
-  await page.fill('#login-identifier', 'angatsaha825@gmail.com');
-  await page.fill('#login-password', 'CGA@angat12');
+  const adminPassword = process.env.E2E_ADMIN_PASSWORD;
+  if (!adminPassword) throw new Error('Set E2E_ADMIN_PASSWORD');
+  await page.fill('#login-identifier', process.env.E2E_ADMIN_EMAIL || 'angatsaha825@gmail.com');
+  await page.fill('#login-password', adminPassword);
   await page.click('button[type="submit"]');
   await page.waitForURL('**/admin/**', { timeout: 15000 });
   console.log('✅ Logged into Admin successfully.');

@@ -5,7 +5,7 @@ import { PDFDocument } from 'pdf-lib';
 import { randomUUID } from 'node:crypto';
 
 export async function GET(request: Request) {
-  const adminId = await requireAdmin();
+  const adminId = await requireAdmin(request);
   if (!adminId) {
     return NextResponse.json({ error: 'Unauthorized.' }, { status: 403 });
   }
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const adminId = await requireAdmin();
+  const adminId = await requireAdmin(request);
   if (!adminId) {
     return NextResponse.json({ error: 'Unauthorized.' }, { status: 403 });
   }
@@ -144,7 +144,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const adminId = await requireAdmin();
+  const adminId = await requireAdmin(request);
   if (!adminId) {
     return NextResponse.json({ error: 'Unauthorized.' }, { status: 403 });
   }

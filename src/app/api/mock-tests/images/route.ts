@@ -110,7 +110,18 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Access denied: Test window has not started yet.' }, { status: 403 });
   }
   if (windowEnd && now > windowEnd) {
-    return NextResponse.json({ error: 'Access denied: Test window has expired.' }, { status: 403 });
+    // Allow post-window diagram access if the student has a submitted attempt (e.g., reviewing scorecard/solutions)
+    const { data: submittedAttempt } = await supabaseAdmin
+      .from('mock_attempts')
+      .select('id')
+      .eq('test_id', testId)
+      .eq('student_id', studentUser.id)
+      .not('submitted_at', 'is', null)
+      .limit(1)
+      .maybeSingle();
+    if (!submittedAttempt) {
+      return NextResponse.json({ error: 'Access denied: Test window has expired.' }, { status: 403 });
+    }
   }
 
   // Gate 4: Authoritatively detect explanation images (never trust client `type=question` to bypass lock)
@@ -205,22 +216,26 @@ export async function GET(request: Request) {
     // Check mock_questions table
     const { data: qMatch } = await supabaseAdmin
       .from('mock_questions')
-      .select('id, options, options_bn')
+      .select('id, image_path, options, options_bn')
       .eq('test_id', testId);
 
     if (qMatch) {
       for (const q of qMatch) {
-        if (q.id && (q as any).image_path === path) {
+        if (q.image_path === path) {
           belongsToTest = true;
           break;
         }
-        if (Array.isArray(q.options)) {
-          for (const opt of q.options) {
-            if (typeof opt === 'object' && opt !== null && (opt.image_path === path || opt.imagePath === path)) {
-              belongsToTest = true;
-              break;
+        const optLists = [q.options, q.options_bn];
+        for (const list of optLists) {
+          if (Array.isArray(list)) {
+            for (const opt of list) {
+              if (typeof opt === 'object' && opt !== null && (opt.image_path === path || opt.imagePath === path)) {
+                belongsToTest = true;
+                break;
+              }
             }
           }
+          if (belongsToTest) break;
         }
         if (belongsToTest) break;
       }

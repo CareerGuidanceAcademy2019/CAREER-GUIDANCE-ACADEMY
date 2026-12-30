@@ -1,8 +1,9 @@
 -- ============================================================================
--- CAREER GUIDANCE ACADEMY (C.G.A) — COMPLETE DATABASE INITIALIZATION SCRIPT
--- Paste this entire file into:
--- https://supabase.com/dashboard/project/craicxwqaygdydtdaxtw/sql/new
--- And click "RUN". Safe to re-run anytime.
+-- WARNING: DEPRECATED SNAPSHOT — DO NOT RE-RUN ON PRODUCTION!
+-- This legacy script is frozen from an early schema snapshot and will OVERWRITE
+-- critical security hardening (RLS lockdowns, role-escalation guards, column
+-- grants, and payment RPC fixes) introduced in migrations 0008–0030.
+-- Always apply incremental migrations under supabase/migrations/0001..0030.
 -- ============================================================================
 
 create extension if not exists pgcrypto with schema extensions;

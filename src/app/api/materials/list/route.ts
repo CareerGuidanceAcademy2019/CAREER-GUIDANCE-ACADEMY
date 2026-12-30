@@ -86,6 +86,8 @@ export async function GET(request: Request) {
     const activeCourseIds = new Set<string>();
     const activeSeriesIds = new Set<string>();
     const unlockedMatIds = new Set<string>();
+    const expiredCourseIds = new Set<string>();
+    const expiredSeriesIds = new Set<string>();
 
     for (const ma of matAccess || []) {
       if (ma.material_id) unlockedMatIds.add(ma.material_id);
@@ -94,25 +96,36 @@ export async function GET(request: Request) {
     for (const ce of courseEnrs || []) {
       if (!ce.access_valid_until || new Date(ce.access_valid_until).getTime() >= now) {
         if (ce.course_id) activeCourseIds.add(ce.course_id);
+      } else if (ce.course_id) {
+        expiredCourseIds.add(ce.course_id);
       }
     }
 
     for (const se of seriesEnrs || []) {
       if (!se.access_valid_until || new Date(se.access_valid_until).getTime() >= now) {
         if (se.series_id) activeSeriesIds.add(se.series_id);
+      } else if (se.series_id) {
+        expiredSeriesIds.add(se.series_id);
       }
     }
 
     for (const vp of verifiedPayments || []) {
       const cId = vp.course_id || vp.item_id;
       if (cId) {
-        if (String(cId).startsWith('series-')) activeSeriesIds.add(cId);
-        else if (String(cId).startsWith('mat-') || String(cId).startsWith('mpdf-')) unlockedMatIds.add(cId);
-        else activeCourseIds.add(cId);
+        if (String(cId).startsWith('series-')) {
+          if (!expiredSeriesIds.has(cId)) activeSeriesIds.add(cId);
+        } else if (String(cId).startsWith('mat-') || String(cId).startsWith('mpdf-')) {
+          unlockedMatIds.add(cId);
+        } else if (!expiredCourseIds.has(cId)) {
+          activeCourseIds.add(cId);
+        }
       }
       if (vp.item_id) {
-        unlockedMatIds.add(vp.item_id);
-        if (String(vp.item_id).startsWith('series-')) activeSeriesIds.add(vp.item_id);
+        if (String(vp.item_id).startsWith('series-')) {
+          if (!expiredSeriesIds.has(vp.item_id)) activeSeriesIds.add(vp.item_id);
+        } else {
+          unlockedMatIds.add(vp.item_id);
+        }
       }
     }
 

@@ -16,7 +16,12 @@ const sb = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_
 });
 
 async function main() {
-  console.log('1. Updating user angatsaha825@gmail.com with password CGA@angat12...');
+  const newPassword = process.env.ADMIN_NEW_PASSWORD;
+  if (!newPassword) {
+    console.error('Set ADMIN_NEW_PASSWORD environment variable before running.');
+    process.exit(1);
+  }
+  console.log('1. Updating user angatsaha825@gmail.com password from ADMIN_NEW_PASSWORD...');
   
   // Find user
   const { data: list, error: listErr } = await sb.auth.admin.listUsers();
@@ -27,7 +32,7 @@ async function main() {
     console.log('User not found, creating user...');
     const { data: created, error: createErr } = await sb.auth.admin.createUser({
       email: 'angatsaha825@gmail.com',
-      password: 'CGA@angat12',
+      password: newPassword,
       email_confirm: true,
       user_metadata: { name: 'Angat Saha', phone: '7629882835' },
     });
@@ -35,7 +40,7 @@ async function main() {
     angat = created.user;
   } else {
     const { data: updated, error: updateErr } = await sb.auth.admin.updateUserById(angat.id, {
-      password: 'CGA@angat12',
+      password: newPassword,
       email_confirm: true,
       user_metadata: { name: 'Angat Saha', phone: '7629882835' },
     });
@@ -86,12 +91,12 @@ async function main() {
   const anon = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
   const { data: signin, error: signinErr } = await anon.auth.signInWithPassword({
     email: 'angatsaha825@gmail.com',
-    password: 'CGA@angat12',
+    password: newPassword,
   });
   if (signinErr) {
     console.error('Sign in test failed:', signinErr);
   } else {
-    console.log('✓ Successfully authenticated with password CGA@angat12! Session user ID:', signin.user.id);
+    console.log('✓ Successfully authenticated! Session user ID:', signin.user.id);
   }
 }
 

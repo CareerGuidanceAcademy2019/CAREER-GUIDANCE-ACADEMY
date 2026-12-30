@@ -5,7 +5,7 @@ import JSZip from 'jszip';
 import { createHash } from 'node:crypto';
 
 export async function POST(request: Request) {
-  const adminId = await requireAdmin();
+  const adminId = await requireAdmin(request);
   if (!adminId) {
     return NextResponse.json({ error: 'Unauthorized.' }, { status: 403 });
   }

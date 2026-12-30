@@ -3,7 +3,7 @@ import { requireAdmin, createAdminSupabase } from '@/lib/supabase/server';
 import { checkRateLimit, createRateLimitResponse, getClientIp, RATE_LIMIT_RULES } from '@/lib/rateLimit';
 
 export async function POST(request: Request) {
-  const adminId = await requireAdmin();
+  const adminId = await requireAdmin(request);
   if (!adminId) {
     return NextResponse.json({ error: 'Unauthorized.' }, { status: 403 });
   }
@@ -150,10 +150,10 @@ export async function POST(request: Request) {
       await supabaseAdmin.from('mock_question_groups').delete().eq('test_id', testId);
     }
 
-    // 7. Update mock_tests status to 'purged'
+    // 7. Update mock_tests status to 'purged' and clear heavy questions JSONB
     await supabaseAdmin
       .from('mock_tests')
-      .update({ content_status: 'purged' })
+      .update({ content_status: 'purged', questions: [] })
       .eq('id', testId);
 
     return NextResponse.json({

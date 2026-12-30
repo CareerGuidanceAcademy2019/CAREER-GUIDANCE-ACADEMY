@@ -136,10 +136,10 @@ export async function GET(request: Request) {
         await supabaseAdmin.from('mock_question_groups').delete().eq('test_id', test.id);
       }
 
-      // (d) Set content_status = 'purged'
+      // (d) Set content_status = 'purged' and clear heavy questions JSONB
       await supabaseAdmin
         .from('mock_tests')
-        .update({ content_status: 'purged' })
+        .update({ content_status: 'purged', questions: [] })
         .eq('id', test.id);
 
       results.push({
@@ -149,9 +149,19 @@ export async function GET(request: Request) {
       });
     }
 
+    // Prune expired rate-limit entries during daily maintenance cron
+    let rateLimitsPruned = 0;
+    try {
+      const { data: pruned } = await supabaseAdmin.rpc('prune_expired_rate_limits');
+      if (typeof pruned === 'number') rateLimitsPruned = pruned;
+    } catch {
+      // Non-fatal if RPC is absent
+    }
+
     return NextResponse.json({
       success: true,
       processed: tests.length,
+      rateLimitsPruned,
       timestamp: now,
       results,
     });

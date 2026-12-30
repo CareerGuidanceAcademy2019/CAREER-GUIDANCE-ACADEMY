@@ -90,13 +90,14 @@ export async function POST(request: Request) {
       );
     }
 
-    // Activate profile ONLY if it was awaiting email confirmation (never unban Suspended or Pending Approval accounts)
+    // Activate profile ONLY if it was awaiting email confirmation AND is a student (never auto-activate Pending admin/faculty accounts)
     try {
       const admin = createAdminSupabase();
       await admin
         .from('profiles')
         .update({ status: 'Active' })
         .eq('id', verifyData.user.id)
+        .eq('role', 'student')
         .in('status', ['Pending', 'Unconfirmed']);
       await admin.auth.admin.updateUserById(verifyData.user.id, {
         email_confirm: true,

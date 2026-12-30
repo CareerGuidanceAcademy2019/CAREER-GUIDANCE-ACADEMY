@@ -254,9 +254,89 @@ export function PublicFooter({ variant = 'default' }: PublicFooterProps) {
         </div>
 
         <div className="mt-8 pt-6 border-t border-slate-800/60 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <p>
-            © {new Date().getFullYear()} {db.siteContent.instituteName}, Udaipur, Gomati Tripura. All Rights Reserved. • Designed &amp; Developed by <span className="text-slate-300 font-semibold">Angat Saha</span>
-          </p>
+          <div className="flex flex-col items-center sm:items-start gap-1">
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-1.5 gap-y-2">
+              <span>
+                © {new Date().getFullYear()} {db.siteContent.instituteName}, Udaipur, Gomati Tripura. All Rights Reserved. • Designed &amp; Developed by
+              </span>
+              <span className="relative inline-flex items-center gap-2">
+                <a
+                  href="https://angat-folio.angatsaha.workers.dev/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-slate-800/90 border border-slate-700 text-slate-100 font-semibold hover:bg-amber-400 hover:border-amber-400 hover:text-[#0a0e2a] transition-colors shadow-sm"
+                >
+                  Angat Saha
+                </a>
+                <a
+                  href="https://www.linkedin.com/in/angat-saha-461102437/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Angat Saha on LinkedIn"
+                  title="LinkedIn"
+                  className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#0A66C2] text-white hover:scale-105 hover:brightness-110 transition-transform shadow-sm"
+                >
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M6.94 8.5H3.56V19.5H6.94V8.5ZM5.25 3.5C4.14 3.5 3.25 4.39 3.25 5.5C3.25 6.6 4.14 7.5 5.25 7.5C6.35 7.5 7.25 6.6 7.25 5.5C7.25 4.39 6.35 3.5 5.25 3.5ZM20.44 13.02C20.44 9.88 18.76 8.22 16.07 8.22C14.27 8.22 13.36 9.21 12.9 9.93V8.5H9.53C9.57 9.48 9.53 19.5 9.53 19.5H12.9V13.36C12.9 13.02 12.93 12.69 13.03 12.45C13.3 11.78 13.92 11.09 14.96 11.09C16.31 11.09 16.95 12.11 16.95 13.61V19.5H20.32L20.44 13.02Z" />
+                  </svg>
+                </a>
+                <a
+                  href="https://www.instagram.com/__planwithangad__/?hl=en"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Angat Saha on Instagram"
+                  title="Instagram"
+                  className="inline-flex items-center justify-center w-6 h-6 rounded-md text-white hover:scale-105 hover:brightness-110 transition-transform shadow-sm"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 30% 107%, #fdf497 0%, #fdf497 5%, #fd5949 45%, #d6249f 60%, #285AEB 90%)',
+                  }}
+                >
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" />
+                    <circle cx="12" cy="12" r="4.2" />
+                    <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+                  </svg>
+                </a>
+                <span className="pointer-events-none select-none hidden sm:inline-flex items-end gap-1 absolute left-7 top-full mt-0.5 whitespace-nowrap">
+                  <svg
+                    className="w-7 h-5 text-[#f2744a] shrink-0"
+                    viewBox="0 0 42 28"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M38 22 C28 24, 18 20, 17 12 C16 6, 22 5, 22 10 C22 15, 13 18, 8 7" />
+                    <path d="M4 11 L8 6 L13 10" />
+                  </svg>
+                  <span className="text-[12px] italic font-medium text-[#f2744a] leading-none pb-0.5">
+                    click here to find Angat
+                  </span>
+                </span>
+              </span>
+            </div>
+            <span className="inline-flex sm:hidden items-end gap-1 mt-0.5">
+              <svg
+                className="w-6 h-4 text-[#f2744a] shrink-0"
+                viewBox="0 0 42 28"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M38 22 C28 24, 18 20, 17 12 C16 6, 22 5, 22 10 C22 15, 13 18, 8 7" />
+                <path d="M4 11 L8 6 L13 10" />
+              </svg>
+              <span className="text-[11px] italic font-medium text-[#f2744a] leading-none pb-0.5">
+                click here to find Angat
+              </span>
+            </span>
+          </div>
           <div className="flex items-center gap-4">
             <Link href="/privacy-policy" className="hover:text-slate-300">Privacy</Link>
             <span>•</span>

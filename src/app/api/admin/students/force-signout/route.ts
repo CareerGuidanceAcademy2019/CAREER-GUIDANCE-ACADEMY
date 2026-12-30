@@ -14,7 +14,7 @@ export async function POST(request: Request) {
   }
 
   // 1. Strictly verify admin privileges on every call
-  const adminId = await requireAdmin();
+  const adminId = await requireAdmin(request);
   if (!adminId) {
     return NextResponse.json(
       { error: 'Unauthorized: Administrator privileges required.' },
@@ -44,8 +44,9 @@ export async function POST(request: Request) {
 
     // 3. Audit log the administrative force sign out
     await adminClient.from('security_audit_log').insert({
-      event: 'ADMIN_FORCE_SIGNOUT',
-      user_id: adminId,
+      event_type: 'admin_force_signout',
+      actor_id: adminId,
+      ip_address: ip,
       details: {
         target_user_id: targetUserId,
         caller_admin_id: adminId,

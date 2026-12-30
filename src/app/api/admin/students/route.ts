@@ -19,7 +19,7 @@ const createStudentSchema = z.object({
 
 /** Admin creates a student account. Returns the login password. */
 export async function POST(request: Request) {
-  const adminId = await requireAdmin();
+  const adminId = await requireAdmin(request);
   if (!adminId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const ip = getClientIp(request);
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
 
 /** Admin permanently removes any candidate with all associated information from the database. */
 export async function DELETE(request: Request) {
-  const adminId = await requireAdmin();
+  const adminId = await requireAdmin(request);
   if (!adminId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const id = new URL(request.url).searchParams.get('id') ?? '';

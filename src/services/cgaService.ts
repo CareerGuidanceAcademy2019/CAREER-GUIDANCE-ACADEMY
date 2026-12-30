@@ -616,6 +616,14 @@ export const cgaService = {
 
     // Fallback if profile row is temporarily unavailable:
     // Only verified institute director and administrator emails can assume administrative role
+    // Enforce single active session and record last_login_at
+    try {
+      await sb.auth.signOut({ scope: 'others' });
+    } catch {}
+    try {
+      await sb.rpc('enforce_single_session');
+    } catch {}
+
     const isKnownAdmin =
       user.email === 'angatsaha825@gmail.com' ||
       user.email === 'careerguidanceacademy2019@gmail.com';
@@ -715,6 +723,14 @@ export const cgaService = {
       }
     }
 
+    // Enforce single active session and record last_login_at
+    try {
+      await sb.auth.signOut({ scope: 'others' });
+    } catch {}
+    try {
+      await sb.rpc('enforce_single_session');
+    } catch {}
+
     const isKnownAdmin =
       authUser.email === 'angatsaha825@gmail.com' ||
       authUser.email === 'careerguidanceacademy2019@gmail.com';
@@ -773,7 +789,6 @@ export const cgaService = {
     const cleanEmail = email.trim().toLowerCase();
     const userMeta = {
       ...meta,
-      login_password: password,
     };
     const { data, error } = await sb.auth.signUp({
       email: cleanEmail,
@@ -2159,7 +2174,6 @@ export const cgaService = {
         name: p.name,
         email: p.email,
         phone: p.phone ?? '',
-        password: session?.role === 'ADMIN' ? (p.login_password || '') : undefined,
         photo: p.photo ?? '',
         guardianName: p.guardian_name ?? '',
         address: p.address ?? '',

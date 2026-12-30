@@ -1,6 +1,10 @@
 // scripts/verify_live_production.mjs
-const BASE_URL = 'https://careerguidanceacademy.vercel.app';
-const CRON_SECRET = 'fdef4e0d17c50b6b634646bf6ceff16c1d9c85713f56ef9c41467de4851f0709';
+const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://careerguidanceacademy.vercel.app';
+const CRON_SECRET = process.env.CRON_SECRET || '';
+if (!CRON_SECRET) {
+  console.error('Set CRON_SECRET environment variable before running.');
+  process.exit(1);
+}
 
 async function runVerification() {
   console.log(`[TEST] Verifying Live Production Hosting at: ${BASE_URL}\n`);

@@ -304,14 +304,19 @@ export async function POST(request: Request) {
 
         const now = Date.now();
         const enrolledCourseIds = new Set<string>();
+        const expiredKeys = new Set<string>();
 
         if (seriesEnrs && seriesEnrs.length > 0) {
           for (const se of seriesEnrs) {
             const sid = se.series_id?.toLowerCase();
-            if (sid && allowedKeys.has(sid)) {
+            if (sid) {
               if (!se.access_valid_until || new Date(se.access_valid_until).getTime() > now) {
-                hasValidEnrollment = true;
-                break;
+                if (allowedKeys.has(sid)) {
+                  hasValidEnrollment = true;
+                  break;
+                }
+              } else {
+                expiredKeys.add(sid);
               }
             }
           }
@@ -326,6 +331,8 @@ export async function POST(request: Request) {
                 hasValidEnrollment = true;
                 break;
               }
+            } else if (cid) {
+              expiredKeys.add(cid);
             }
           }
         }
@@ -334,9 +341,12 @@ export async function POST(request: Request) {
           for (const vp of verifiedPayments) {
             const itemKey = (vp.item_id || '').toLowerCase();
             const courseKey = (vp.course_id || '').toLowerCase();
-            if (vp.course_id) enrolledCourseIds.add(vp.course_id);
-            if (vp.item_id) enrolledCourseIds.add(vp.item_id);
-            if ((itemKey && allowedKeys.has(itemKey)) || (courseKey && allowedKeys.has(courseKey))) {
+            if (vp.course_id && !expiredKeys.has(courseKey)) enrolledCourseIds.add(vp.course_id);
+            if (vp.item_id && !expiredKeys.has(itemKey)) enrolledCourseIds.add(vp.item_id);
+            if (
+              (itemKey && !expiredKeys.has(itemKey) && allowedKeys.has(itemKey)) ||
+              (courseKey && !expiredKeys.has(courseKey) && allowedKeys.has(courseKey))
+            ) {
               hasValidEnrollment = true;
               break;
             }
@@ -347,17 +357,16 @@ export async function POST(request: Request) {
         if (!hasValidEnrollment && enrolledCourseIds.size > 0) {
           const { data: bundledCourses } = await admin
             .from('courses')
-            .select('id, bundled_test_ids, bundled_series_ids')
+            .select('id, bundled_test_ids')
             .in('id', Array.from(enrolledCourseIds));
 
           if (bundledCourses && bundledCourses.length > 0) {
             for (const bc of bundledCourses) {
               const bTests: string[] = Array.isArray(bc.bundled_test_ids) ? bc.bundled_test_ids : [];
-              const bSeries: string[] = Array.isArray(bc.bundled_series_ids) ? bc.bundled_series_ids : [];
               if (
                 bTests.includes(testId) ||
-                (testSeriesId && bSeries.includes(testSeriesId)) ||
-                bSeries.some((s) => allowedKeys.has(String(s).toLowerCase()))
+                (testSeriesId && bTests.includes(testSeriesId)) ||
+                bTests.some((s) => allowedKeys.has(String(s).toLowerCase()))
               ) {
                 hasValidEnrollment = true;
                 break;
